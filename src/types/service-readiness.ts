@@ -8,58 +8,18 @@
  * serviceEngines`) it asks the workload itself whether it can serve requests, and reports the
  * verdict here along with how much of the model has downloaded.
  *
- * None of these fields are in @oceanprotocol/lib's `ServiceJob` type: the node returns them as
- * extra JSON keys, which survive the round trip untouched. They're read through the guards below so
- * a node that predates the feature — or one that doesn't recognise the image — degrades to `null`
- * rather than throwing, and the UI falls back to the old container-level status.
+ * The shapes are @oceanprotocol/lib's, but every field is optional on the job and a stored copy
+ * from the incentive backend carries null for keys the node omits. They're read through the guards
+ * below so a node that predates the feature — or one that doesn't recognise the image — degrades to
+ * `null` rather than throwing, and the UI falls back to the old container-level status.
  */
 
-export type ServiceReadinessState = 'waiting' | 'ready' | 'failing';
-
-export interface ServiceReadiness {
-  state: ServiceReadinessState;
-  /** Which engine profile the node matched ('vllm'), so the UI can say what was checked. */
-  engine?: string;
-  /** Unix ms of the first successful check of THIS container (reset by a restart). */
-  readySince?: number;
-  lastCheckedAt?: number;
-  consecutiveFailures?: number;
-  /** Last response status. Absent when the connection itself failed (engine not listening yet). */
-  httpStatus?: number;
-  lastError?: string;
-}
-
-export interface ServiceImagePullProgress {
-  phase: 'downloading' | 'extracting' | 'complete';
-  downloadedBytes: number;
-  totalBytes: number;
-  /** Monotonic — the node clamps it, because Docker announces layer totals as the pull proceeds. */
-  percent: number;
-  layersTotal: number;
-  layersDone: number;
-  updatedAt: number;
-}
-
-/**
- * Model-weight download, read by the node from the container's own Hugging Face cache — or, for a
- * template, from the download manifest its launch script writes, which also gives `filesTotal`.
- *
- * `totalBytes`/`percent` are present only when the size could be established — the engine is
- * serving a Hub repo AND the Hub published a safetensors index for it. Pointed at a local path, an
- * object-store URI or an unindexed repo, only `downloadedBytes` arrives and the bar runs
- * indeterminate rather than showing a ratio against a guess.
- */
-export interface ServiceModelDownload {
-  modelId?: string;
-  downloadedBytes: number;
-  totalBytes?: number;
-  percent?: number;
-  filesComplete: number;
-  filesInFlight: number;
-  /** Items the service downloads, when its launch script lists them up front (a template). */
-  filesTotal?: number;
-  updatedAt: number;
-}
+import {
+  ServiceImagePullProgress,
+  ServiceModelDownload,
+  ServiceReadiness,
+  ServiceReadinessState,
+} from '@oceanprotocol/lib';
 
 const READINESS_STATES: ServiceReadinessState[] = ['waiting', 'ready', 'failing'];
 

@@ -3,10 +3,9 @@ import {
   getModelDownload,
   getServiceReadiness,
   isModelDownloading,
-  ServiceModelDownload,
 } from '@/types/service-readiness';
 import { formatBytes } from '@/utils/formatters';
-import { ServiceJob, ServiceStatusNumber } from '@oceanprotocol/lib';
+import { ServiceJob, ServiceModelDownload, ServiceStatusNumber } from '@oceanprotocol/lib';
 import styles from './service-startup-progress.module.css';
 
 /** The last startup step, named for engines the node identifies (`readiness.engine`). */
