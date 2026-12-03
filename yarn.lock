@@ -4794,9 +4794,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@oceanprotocol/lib@npm:10.2.0":
-  version: 10.2.0
-  resolution: "@oceanprotocol/lib@npm:10.2.0"
+"@oceanprotocol/lib@npm:11.0.0-next.4":
+  version: 11.0.0-next.4
+  resolution: "@oceanprotocol/lib@npm:11.0.0-next.4"
   dependencies:
     "@chainsafe/libp2p-noise": "npm:^17.0.0"
     "@chainsafe/libp2p-yamux": "npm:^8.0.1"
@@ -4815,6 +4815,7 @@ __metadata:
     "@oceanprotocol/ddo-js": "npm:^1.1.0"
     bignumber.js: "npm:^11.1.5"
     cross-fetch: "npm:^4.1.0"
+    crypto-js: "npm:^4.2.0"
     decimal.js: "npm:^10.6.0"
     eciesjs: "npm:^0.5.0"
     ethers: "npm:^6.17.0"
@@ -4822,7 +4823,7 @@ __metadata:
     libp2p: "npm:^3.3.10"
     multiformats: "npm:^14.0.5"
     uint8arrays: "npm:^6.1.1"
-  checksum: 10c0/9db2ef6062a53e60f31d12dccd104faadbbbe7058b614d44a725a2725cb6e8119b1de8d6cfa4e5a92d4c7a3afecbbda0818bd670feb804cfc15068ff28b78368
+  checksum: 10c0/3ef4e64728983dee3abbb1c77a59b9781e7fe2f38f23e560f2cb7360375eca3b18ce769833846fb6fe277d4afb31f173b1632a18ffa8b6986327bfa592ba1512
   languageName: node
   linkType: hard
 
@@ -13480,7 +13481,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"crypto-js@npm:^4.1.1":
+"crypto-js@npm:^4.1.1, crypto-js@npm:^4.2.0":
   version: 4.2.0
   resolution: "crypto-js@npm:4.2.0"
   checksum: 10c0/8fbdf9d56f47aea0794ab87b0eb9833baf80b01a7c5c1b0edc7faf25f662fb69ab18dc2199e2afcac54670ff0cd9607a9045a3f7a80336cccd18d77a55b9fdf0
@@ -18492,7 +18493,7 @@ __metadata:
     "@mui/x-data-grid": "npm:^8.14.1"
     "@multiformats/multiaddr": "npm:^13.0.1"
     "@oceanprotocol/contracts": "npm:3.2.0"
-    "@oceanprotocol/lib": "npm:10.2.0"
+    "@oceanprotocol/lib": "npm:11.0.0-next.4"
     "@privy-io/alchemy-migration": "npm:^0.0.5"
     "@privy-io/react-auth": "npm:^3.51.0"
     "@ramp-network/ramp-instant-sdk": "npm:^6.2.0"
