@@ -45,12 +45,11 @@ const GenerateTokenModal: React.FC<GenerateTokenModalProps> = ({ isOpen, onClose
       }
       try {
         const expirySeconds = values.expiryValue !== '' ? toSeconds(Number(values.expiryValue), values.expiryUnit) : 0;
-        const validUntil = expirySeconds > 0 ? Date.now() + expirySeconds * 1000 : undefined;
-        const { token: generatedToken } = await createAuthToken({
+        const { token: generatedToken, validUntil } = await createAuthToken({
           consumerAddress: account.address,
           nodeUri: values.nodeId,
           signMessage,
-          validUntil,
+          validUntil: expirySeconds > 0 ? Date.now() + expirySeconds * 1000 : undefined,
         });
         addNodeToken({
           createdAt: Date.now(),
