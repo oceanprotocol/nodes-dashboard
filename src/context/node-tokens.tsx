@@ -24,21 +24,15 @@ type NodeTokensContextType = {
 
 const LOCAL_STORAGE_KEY_PREFIX = 'node-tokens';
 
-// Lifetime pinned on tokens this provider mints on demand (inference polling, log streams, running
-// workloads). The node treats a token with no validUntil as valid forever, so an auto-minted token
-// must always be bounded: these are re-minted transparently, so a bounded life costs nothing.
-// Tokens the user creates explicitly are NOT subject to this — they keep the expiry the user chose
-// (including "no expiration" when the field is left empty).
-const AUTO_TOKEN_LIFETIME_MS = 24 * 60 * 60 * 1000; // 24 hours
 // Refresh a stored token this long before its node-side expiry, so an in-flight request never lands
-// after the node has already invalidated it. Must stay well under AUTO_TOKEN_LIFETIME_MS.
+// after the node has already invalidated it. Must stay well under AUTH_TOKEN_VALIDITY_MS.
 const TOKEN_REFRESH_MARGIN_MS = 60 * 1000; // 1 minute
 
 const NodeTokensContext = createContext<NodeTokensContextType | undefined>(undefined);
 
 /**
  * A stored token is reusable while it is comfortably before its expiry. Tokens with no
- * expiryTimestamp never expire (the user explicitly chose "no expiration").
+ * expiryTimestamp (stored before every token required one) never expire.
  */
 function isTokenUsable(token: NodeToken | undefined): token is NodeToken {
   if (!token) {
@@ -196,7 +190,7 @@ export const NodeTokensProvider = ({ children }: { children: React.ReactNode }) 
   /**
    * Gets a node token for the given node ID and node URI.
    * If a stored token is still valid, it is returned.
-   * Otherwise a fresh one is minted (bounded to AUTO_TOKEN_LIFETIME_MS) and stored.
+   * Otherwise a fresh one is minted (bounded to AUTH_TOKEN_VALIDITY_MS) and stored.
    */
   const getNodeToken = useCallback(
     async (nodeId: string, nodeUri: NodeUri): Promise<string> => {
@@ -212,7 +206,6 @@ export const NodeTokensProvider = ({ children }: { children: React.ReactNode }) 
       if (nodeId in inflightRef.current) {
         return inflightRef.current[nodeId];
       }
-      const validUntil = Date.now() + AUTO_TOKEN_LIFETIME_MS;
       const generation = generationRef.current;
       // eslint-disable-next-line prefer-const
       let promise: Promise<string>;
@@ -229,9 +222,8 @@ export const NodeTokensProvider = ({ children }: { children: React.ReactNode }) 
         nodeUri,
         signMessage,
         issuerPeerId: nodeId,
-        validUntil,
       }).then(
-        ({ token }) => {
+        ({ token, validUntil }) => {
           clearInflight();
           // Signer changed while this mint was in flight: the token is bound to the previous
           // address, so storing it would poison the new account's map (and its storage key).

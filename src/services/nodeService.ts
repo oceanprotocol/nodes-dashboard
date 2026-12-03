@@ -1,3 +1,4 @@
+import { AUTH_TOKEN_VALIDITY_MS } from '@/constants/auth-token';
 import { HTTP_NODE_URLS } from '@/constants/default-node';
 import { NodeUri } from '@/contexts/P2PContext';
 import { NODE_URL } from '@/lib/constants';
@@ -7,8 +8,11 @@ import { SignMessageFn } from '@/lib/use-ocean-account';
 import { withTimeout } from '@/lib/with-timeout';
 import { Multiaddr, multiaddr } from '@multiformats/multiaddr';
 import {
+  generateClientChallenge,
+  prepareAuthTokenRequest,
   PROTOCOL_COMMANDS,
   ProviderInstance,
+  resolveVerifiedIssuer,
   type ComputeAlgorithm,
   type ComputeAsset,
   type ComputeJob,
@@ -19,6 +23,7 @@ import {
   type NodeComputeJob,
   type NodeLogsParams,
   type NodeP2P,
+  type NodeStatus,
   type OceanNode,
   type PersistentStorageAccessList,
   type PersistentStorageBucket,
@@ -301,43 +306,39 @@ export async function createAuthToken({
   validUntil,
 }: {
   consumerAddress: string;
-  // The target node's own peerId. Required by ocean-node (next-4) to validate
-  // the CREATE_AUTH_TOKEN signature (`address + nonce + command + issuerPeerId`).
-  // Pass it when the caller already has it (avoids a round-trip); otherwise it's
-  // resolved from the node STATUS here.
+  // Expected peerId of the target node. When set, minting is refused if the node proves a different identity.
   issuerPeerId?: string;
   nodeUri: NodeUri;
   signMessage: SignMessageFn;
-  // Epoch-ms instant the token expires. Omitted (or undefined) means the node stores it with no
-  // expiry — valid forever until explicitly invalidated (a deliberate choice for the user-facing
-  // token generator). Callers that cache tokens should pass a bounded value (see node-tokens context).
+  // Epoch-ms expiry. Defaults to AUTH_TOKEN_VALIDITY_MS from now; must stay within the node's maxTokenLifetime.
   validUntil?: number;
-}): Promise<{ token: string; validUntil?: number }> {
-  const resolvedNode = normalizeNodeUri(nodeUri);
-  const peerId = issuerPeerId ?? (await ProviderInstance.getNodeStatus(resolvedNode))?.id;
-  if (!peerId) {
-    throw new Error('Could not resolve node peerId for auth token signature.');
+}): Promise<{ token: string; validUntil: number }> {
+  // Mirrors ocean.js generateAuthToken, which needs an ethers Signer the smart-account path cannot provide.
+  const expiry = validUntil ?? Date.now() + AUTH_TOKEN_VALIDITY_MS;
+  const nonce = ((await getNonce(nodeUri, consumerAddress)) + 1).toString();
+  const clientChallenge = generateClientChallenge();
+  const status: NodeStatus = await sendNodeCommand(nodeUri, { command: PROTOCOL_COMMANDS.STATUS, clientChallenge });
+  const verifiedIssuer = await resolveVerifiedIssuer(status, clientChallenge);
+  if (issuerPeerId && issuerPeerId !== verifiedIssuer) {
+    throw new Error('The verified node peerId does not match the targeted node; refusing to sign a token.');
   }
-  const incrementedNonce = (await getNonce(nodeUri, consumerAddress)) + 1;
-  const signature = await signNodeCommandMessage({
-    command: PROTOCOL_COMMANDS.CREATE_AUTH_TOKEN,
+  const { body, message } = prepareAuthTokenRequest({
     consumerAddress,
-    incrementedNonce,
-    issuerPeerId: peerId,
-    signMessage,
+    nonce,
+    issuerPeerId: verifiedIssuer,
+    options: { validUntil: expiry },
+    maxTokenLifetime: status?.authTokenPolicy?.maxTokenLifetime,
   });
-  // ocean.js generateSignedAuthToken is P2P-only.
+  const signature = await signMessage(message);
   const response = await sendNodeCommand(nodeUri, {
     command: PROTOCOL_COMMANDS.CREATE_AUTH_TOKEN,
-    address: consumerAddress,
-    nonce: incrementedNonce.toString(),
+    ...body,
     signature,
-    validUntil,
   });
   if (!response?.token) {
     throw new Error(response?.error ?? 'The node did not return an auth token');
   }
-  return { token: response.token, validUntil };
+  return { token: response.token, validUntil: expiry };
 }
 
 export async function revokeAuthToken({
