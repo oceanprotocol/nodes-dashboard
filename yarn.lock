@@ -4794,9 +4794,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@oceanprotocol/lib@npm:11.0.0-next.1":
-  version: 11.0.0-next.1
-  resolution: "@oceanprotocol/lib@npm:11.0.0-next.1"
+"@oceanprotocol/lib@npm:11.0.0-next.4":
+  version: 11.0.0-next.4
+  resolution: "@oceanprotocol/lib@npm:11.0.0-next.4"
   dependencies:
     "@chainsafe/libp2p-noise": "npm:^17.0.0"
     "@chainsafe/libp2p-yamux": "npm:^8.0.1"
@@ -4815,6 +4815,7 @@ __metadata:
     "@oceanprotocol/ddo-js": "npm:^1.1.0"
     bignumber.js: "npm:^11.1.5"
     cross-fetch: "npm:^4.1.0"
+    crypto-js: "npm:^4.2.0"
     decimal.js: "npm:^10.6.0"
     eciesjs: "npm:^0.5.0"
     ethers: "npm:^6.17.0"
@@ -4822,7 +4823,7 @@ __metadata:
     libp2p: "npm:^3.3.10"
     multiformats: "npm:^14.0.5"
     uint8arrays: "npm:^6.1.1"
-  checksum: 10c0/d6f6aa3d5573e03da5771ca35fa1b7e30703003f4cdbbeab6c275c20e5937c4da990b149a2f1d754190f3a905411bc2645aa4ef6cd44ee5516cb08e7e4ac88c7
+  checksum: 10c0/3ef4e64728983dee3abbb1c77a59b9781e7fe2f38f23e560f2cb7360375eca3b18ce769833846fb6fe277d4afb31f173b1632a18ffa8b6986327bfa592ba1512
   languageName: node
   linkType: hard
 
@@ -12629,9 +12630,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"botid@npm:1.5.12":
-  version: 1.5.12
-  resolution: "botid@npm:1.5.12"
+"botid@npm:1.5.13":
+  version: 1.5.13
+  resolution: "botid@npm:1.5.13"
   peerDependencies:
     next: "*"
     react: ^18.0.0 || ^19.0.0
@@ -12640,7 +12641,7 @@ __metadata:
       optional: true
     react:
       optional: true
-  checksum: 10c0/44e45d291672311517f908d927ee55d6f81a6c45a6888ecb5ff93ee6df6fa3bc3869101e3f3e9fda2c3dde90e70d477c83093911b0ae054deceae6cb646022bc
+  checksum: 10c0/7ef7ac1bcc2765ac2c79b954d479ccd00b73ee0be84a8be1272b2972773673e27913bab227234ecc26c8eb8251317b12ccf87fc73a706329493bf7f20b9e12d3
   languageName: node
   linkType: hard
 
@@ -13480,7 +13481,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"crypto-js@npm:^4.1.1":
+"crypto-js@npm:^4.1.1, crypto-js@npm:^4.2.0":
   version: 4.2.0
   resolution: "crypto-js@npm:4.2.0"
   checksum: 10c0/8fbdf9d56f47aea0794ab87b0eb9833baf80b01a7c5c1b0edc7faf25f662fb69ab18dc2199e2afcac54670ff0cd9607a9045a3f7a80336cccd18d77a55b9fdf0
@@ -17114,13 +17115,13 @@ __metadata:
   linkType: hard
 
 "js-yaml@npm:^4.1.0":
-  version: 4.3.0
-  resolution: "js-yaml@npm:4.3.0"
+  version: 4.3.2
+  resolution: "js-yaml@npm:4.3.2"
   dependencies:
     argparse: "npm:^2.0.1"
   bin:
     js-yaml: bin/js-yaml.js
-  checksum: 10c0/058b30473d6915ca5b4feb11e2f7d4d97242f98d00a798ed48dd90b46b7c640398afe9128c5db22c5300f8c6528fe2a174b9a93f351a70ebc28c6203938d8bff
+  checksum: 10c0/dedd34c2e8fef1d504687f1bc94ed0ee1311a1f78770fa2800352c6d59c635ccf555009d74e9afe529ae62199da2b1ccef30e53dc84dcd8d2d8187c22574bc97
   languageName: node
   linkType: hard
 
@@ -18043,11 +18044,11 @@ __metadata:
   linkType: hard
 
 "nanoid@npm:^3.3.6":
-  version: 3.3.16
-  resolution: "nanoid@npm:3.3.16"
+  version: 3.3.20
+  resolution: "nanoid@npm:3.3.20"
   bin:
     nanoid: bin/nanoid.cjs
-  checksum: 10c0/bbf2dcffe22d2b62d16de2711752070b539c0f644c7916f823ad6521986b2078cbe524f2d6240f58c46e9141ea0c7b87a029e100c0f7f175228cacaf30e41bba
+  checksum: 10c0/856e8bf3bddb959d65997bd94908be030dbc5e6ed88fb3af2a638e51d1938f4d4f454c7c7231aba340775224f88b8cfd3ce1693c70471bfd05f5b6a2227c0c1e
   languageName: node
   linkType: hard
 
@@ -18492,7 +18493,7 @@ __metadata:
     "@mui/x-data-grid": "npm:^8.14.1"
     "@multiformats/multiaddr": "npm:^13.0.1"
     "@oceanprotocol/contracts": "npm:3.2.0"
-    "@oceanprotocol/lib": "npm:11.0.0-next.1"
+    "@oceanprotocol/lib": "npm:11.0.0-next.4"
     "@privy-io/alchemy-migration": "npm:^0.0.5"
     "@privy-io/react-auth": "npm:^3.51.0"
     "@ramp-network/ramp-instant-sdk": "npm:^6.2.0"
@@ -18510,7 +18511,7 @@ __metadata:
     alchemy-sdk: "npm:3.6.5"
     axios: "npm:1.20.0"
     bignumber.js: "npm:^9.3.1"
-    botid: "npm:1.5.12"
+    botid: "npm:1.5.13"
     classnames: "npm:^2.5.0"
     date-fns: "npm:^2.30.0"
     dayjs: "npm:^1.11.10"
@@ -21450,8 +21451,8 @@ __metadata:
   linkType: hard
 
 "svgo@npm:^3.0.2":
-  version: 3.3.4
-  resolution: "svgo@npm:3.3.4"
+  version: 3.3.5
+  resolution: "svgo@npm:3.3.5"
   dependencies:
     commander: "npm:^7.2.0"
     css-select: "npm:^5.1.0"
@@ -21461,8 +21462,8 @@ __metadata:
     picocolors: "npm:^1.0.0"
     sax: "npm:^1.5.0"
   bin:
-    svgo: ./bin/svgo
-  checksum: 10c0/4aeb29f2dc1923e4332ad3b702aca901c0a55692b9e3884fc932ca1d76b7db0dc8ce4b2f493bbf79b16a961c288fa720628fc78bb91915645967dcaa8f92d499
+    svgo: bin/svgo
+  checksum: 10c0/c4772b2f5ff164323e37d866d28f05163b78a61c44b3412db724a37175c7cf75261a362df22607c2e4afcc40b96aad77d07e8af1970fb92e5802ee6c76ea2ea4
   languageName: node
   linkType: hard
 
