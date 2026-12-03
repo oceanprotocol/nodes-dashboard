@@ -93,7 +93,7 @@ export type AppEnvVarSpec = NonNullable<ServiceTemplatePublic['userConfigurableE
  * `workflows` comes from `ServiceTemplatePublic` itself as of @oceanprotocol/lib 9.0.0-next.9 — only
  * the fields the lib still lacks are declared here.
  */
-export type AppTemplate = Omit<ServiceTemplatePublic, 'userConfigurableEnvVars' | 'workflows'> &
+export type AppTemplate = Omit<ServiceTemplatePublic, 'userConfigurableEnvVars' | 'workflows' | 'includes'> &
   BundleFields & {
     userConfigurableEnvVars?: AppEnvVarSpec[];
     workflows?: TemplateWorkflow[];
