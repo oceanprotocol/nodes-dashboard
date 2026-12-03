@@ -76,6 +76,8 @@ type BundleFields = {
   unlisted?: boolean;
   /** Catalogue position, lowest first. Entries without one follow, in the node's order. */
   order?: number;
+  /** HTTP ports to request over HTTPS on a node with `features.secureTls`; absent means none. */
+  secureTls?: number[];
 };
 
 /** One user-supplied env var, plus the node's `required` hint (also missing from the ocean.js type). */
@@ -91,7 +93,7 @@ export type AppEnvVarSpec = NonNullable<ServiceTemplatePublic['userConfigurableE
  * `workflows` comes from `ServiceTemplatePublic` itself as of @oceanprotocol/lib 9.0.0-next.9 — only
  * the fields the lib still lacks are declared here.
  */
-export type AppTemplate = Omit<ServiceTemplatePublic, 'userConfigurableEnvVars' | 'workflows'> &
+export type AppTemplate = Omit<ServiceTemplatePublic, 'userConfigurableEnvVars' | 'workflows' | 'includes'> &
   BundleFields & {
     userConfigurableEnvVars?: AppEnvVarSpec[];
     workflows?: TemplateWorkflow[];

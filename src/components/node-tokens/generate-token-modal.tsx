@@ -3,10 +3,11 @@
 import Button from '@/components/button/button';
 import Input from '@/components/input/input';
 import Modal from '@/components/modal/modal';
+import { AUTH_TOKEN_VALIDITY_MS } from '@/constants/auth-token';
 import { useNodeTokensContext } from '@/context/node-tokens';
 import { useOceanAccount } from '@/lib/use-ocean-account';
 import { createAuthToken } from '@/services/nodeService';
-import { DURATION_UNIT_OPTIONS, type DurationUnit, toSeconds } from '@/utils/duration';
+import { DURATION_UNIT_OPTIONS, type DurationUnit, fromSeconds, toSeconds } from '@/utils/duration';
 import { useFormik } from 'formik';
 import posthog from 'posthog-js';
 import { toast } from 'react-toastify';
@@ -32,25 +33,27 @@ const GenerateTokenModal: React.FC<GenerateTokenModalProps> = ({ isOpen, onClose
   const formik = useFormik<FormValues>({
     initialValues: {
       nodeId: '',
-      expiryValue: '',
+      expiryValue: fromSeconds(AUTH_TOKEN_VALIDITY_MS / 1000, 'hours'),
       expiryUnit: 'hours',
     },
     validationSchema: Yup.object({
       nodeId: Yup.string().required('Node ID is required'),
-      expiryValue: Yup.number().typeError('Must be a number').min(0, 'Must be 0 or greater'),
+      expiryValue: Yup.number()
+        .transform((_, orig) => (orig === '' ? undefined : Number(orig)))
+        .typeError('Must be a number')
+        .required('Expiration is required')
+        .moreThan(0, 'Must be greater than 0'),
     }),
     onSubmit: async (values, { resetForm }) => {
       if (!account.address) {
         return;
       }
       try {
-        const expirySeconds = values.expiryValue !== '' ? toSeconds(Number(values.expiryValue), values.expiryUnit) : 0;
-        const validUntil = expirySeconds > 0 ? Date.now() + expirySeconds * 1000 : undefined;
-        const { token: generatedToken } = await createAuthToken({
+        const { token: generatedToken, validUntil } = await createAuthToken({
           consumerAddress: account.address,
           nodeUri: values.nodeId,
           signMessage,
-          validUntil,
+          validUntil: Date.now() + toSeconds(Number(values.expiryValue), values.expiryUnit) * 1000,
         });
         addNodeToken({
           createdAt: Date.now(),
@@ -120,7 +123,7 @@ const GenerateTokenModal: React.FC<GenerateTokenModalProps> = ({ isOpen, onClose
             </div>
           }
           errorText={expiryError}
-          label="Token expiration (optional)"
+          label="Token expiration"
           min={0}
           name="expiryValue"
           onBlur={formik.handleBlur}
