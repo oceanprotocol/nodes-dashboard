@@ -28,6 +28,7 @@ import { ComputeEnvironment, EnvNodeInfo, NodeEnvironments } from '@/types/envir
 import { HuggingFaceModel, InferenceEngine, ModelParameters } from '@/types/huggingface';
 import { AppTemplate } from '@/types/templates';
 import type { GpuPlan } from '@/utils/env-resources';
+import type { HostPortErrors, HostPortInputs } from '@/utils/host-ports';
 import axios from 'axios';
 import { NextRouter, useRouter } from 'next/router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -83,6 +84,12 @@ export type SelectedInferenceEnv = {
 };
 
 type InferenceContextType = {
+  hostPortInputs: HostPortInputs;
+  setHostPortInputs: (inputs: HostPortInputs) => void;
+  hostPortErrors: HostPortErrors;
+  setHostPortErrors: (errors: HostPortErrors) => void;
+  hostPortSectionError: string | null;
+  setHostPortSectionError: (error: string | null) => void;
   selectedModels: HuggingFaceModel[];
   setSelectedModels: (models: HuggingFaceModel[]) => void;
   toggleModel: (model: HuggingFaceModel) => void;
@@ -238,6 +245,23 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
   const [modelParamsByModel, setModelParamsByModel] = useState<Record<string, ModelParameters>>({});
   const [selectedTemplate, setSelectedTemplate] = useState<AppTemplate | null>(null);
   const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
+  const hostPortScope = `${selectedEnv?.nodeInfo.id}:${selectedEnv?.environment.id}:${selectedTemplate?.id ?? selectedModels.map((m) => m.id).join(',')}:${engine}:${firstQueryValue(router.query.serviceId) ?? 'new'}`;
+  const [hostPorts, setHostPorts] = useState<{ scope: string; inputs: HostPortInputs }>({ scope: '', inputs: {} });
+  const hostPortInputs = hostPorts.scope === hostPortScope ? hostPorts.inputs : NO_ENV_VALUES;
+  const [hostPortErrors, setHostPortErrors] = useState<HostPortErrors>({});
+  const [hostPortSectionError, setHostPortSectionError] = useState<string | null>(null);
+  const setHostPortInputs = useCallback(
+    (inputs: HostPortInputs) => {
+      setHostPorts({ scope: hostPortScope, inputs });
+      setHostPortErrors({});
+      setHostPortSectionError(null);
+    },
+    [hostPortScope]
+  );
+  useEffect(() => {
+    setHostPortErrors({});
+    setHostPortSectionError(null);
+  }, [hostPortScope]);
   // Env values are only ever meant for the launch they were typed for: the template, and on Edit the
   // service being relaunched. Stored with that scope, and read back only while the scope still matches,
   // so values committed for one service never reach another's serviceRestart.
@@ -764,6 +788,12 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
 
   const value = useMemo<InferenceContextType>(
     () => ({
+      hostPortInputs,
+      setHostPortInputs,
+      hostPortErrors,
+      setHostPortErrors,
+      hostPortSectionError,
+      setHostPortSectionError,
       selectedModels,
       setSelectedModels,
       toggleModel,
@@ -790,6 +820,7 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       templateEnvValues,
       setTemplateEnvValues,
       clearSelection: () => {
+        setHostPortInputs({});
         setSelectedModels([]);
         setSelectedEnv(null);
         setHfToken('');
@@ -808,6 +839,10 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       buildSelectionQuery,
     }),
     [
+      hostPortInputs,
+      setHostPortInputs,
+      hostPortErrors,
+      hostPortSectionError,
       selectedModels,
       toggleModel,
       selectSingleModel,

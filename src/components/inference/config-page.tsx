@@ -1,6 +1,7 @@
 import Button from '@/components/button/button';
 import Card from '@/components/card/card';
 import Container from '@/components/container/container';
+import HostPortsInput from '@/components/inference/host-ports-input';
 import InferenceHydrationError from '@/components/inference/inference-hydration-error';
 import InferenceNavigation from '@/components/inference/inference-navigation';
 import InferenceStepper from '@/components/inference/inference-stepper';
@@ -18,6 +19,7 @@ import {
   SERVICE_PASSWORD_ENV,
   SERVICE_PASSWORD_RULE,
 } from '@/lib/service-password';
+import { enginePort } from '@/services/inference-launch';
 import { detailsPath, firstQueryValue, INFERENCE_PATHS } from '@/services/inference-url';
 import { recallTemplateEnv } from '@/services/template-env-memory';
 import { forcedGpuCountMismatch, templateNeedsBucketPicker, WORKFLOW_ENV_VAR_KEYS } from '@/services/template-launch';
@@ -25,6 +27,12 @@ import { ModelParameters as ModelParametersType } from '@/types/huggingface';
 import { InferenceFlowType } from '@/types/inference';
 import { validateEnvValue } from '@/types/templates';
 import { gpuRequirementOf } from '@/utils/env-resources';
+import {
+  getHostPortRange,
+  parseHostPortsParam,
+  selectHostPortInputs,
+  validateHostPorts,
+} from '@/utils/host-ports';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { Tooltip } from '@mui/material';
 import { useParams } from 'next/navigation';
@@ -42,6 +50,11 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
   // Editing a running service: env step was skipped, so prev goes back to the model picker.
   const isEditMode = router.query.edit === '1';
   const {
+    hostPortInputs,
+    setHostPortInputs,
+    hostPortErrors,
+    setHostPortErrors,
+    hostPortSectionError,
     hfToken,
     setHfToken,
     servicePassword,
@@ -59,6 +72,25 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     hydrationFailed,
     buildSelectionQuery,
   } = useInferenceContext();
+  const containerPorts = useMemo(
+    () => (isTemplateFlow ? (selectedTemplate?.exposedPorts ?? []) : [enginePort(engine)]),
+    [isTemplateFlow, selectedTemplate, engine]
+  );
+  // On Edit, prefill the host-port inputs from the service's current ports (carried on the query by the
+  // manage page). Seeded once per service so the user's own edits are never clobbered by a re-render.
+  const hostPortsSeededRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isEditMode || containerPorts.length === 0) {
+      return;
+    }
+    const serviceId = firstQueryValue(router.query.serviceId);
+    const seedKey = `${serviceId ?? ''}:${containerPorts.join(',')}`;
+    if (!serviceId || hostPortsSeededRef.current === seedKey) {
+      return;
+    }
+    hostPortsSeededRef.current = seedKey;
+    setHostPortInputs(selectHostPortInputs(containerPorts, parseHostPortsParam(router.query.hostPorts)));
+  }, [isEditMode, containerPorts, router.query.serviceId, router.query.hostPorts, setHostPortInputs]);
   // Selected models come from context (hydrated centrally from the query params on reload).
   const modelIds = useMemo(() => selectedModels.map((m) => m.id), [selectedModels]);
   const paramRefs = useRef<Record<string, ModelParametersHandle | null>>({});
@@ -248,6 +280,14 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setSubmitError(null);
+    {
+      const errors = validateHostPorts(
+        selectHostPortInputs(containerPorts, hostPortInputs),
+        getHostPortRange(selectedEnv?.environment)
+      );
+      setHostPortErrors(errors);
+      if (Object.keys(errors).length) return;
+    }
     if (isCustomModelFlow) {
       if (!isValidServicePassword(servicePassword)) {
         setSubmitError(SERVICE_PASSWORD_RULE);
@@ -358,6 +398,18 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
         </div>
       ) : (
         <form className="pageContentWrapper" onSubmit={handleSubmit}>
+          {containerPorts.length > 0 && (
+            <Card direction="column" padding="md" radius="lg" shadow="black" spacing="md" variant="glass-shaded">
+              <HostPortsInput
+                containerPorts={containerPorts}
+                values={hostPortInputs}
+                range={getHostPortRange(selectedEnv?.environment)}
+                errors={hostPortErrors}
+                sectionError={hostPortSectionError}
+                onChange={setHostPortInputs}
+              />
+            </Card>
+          )}
           {isCustomModelFlow ? (
             <>
               <Card direction="column" padding="md" radius="lg" shadow="black" spacing="md" variant="glass-shaded">
