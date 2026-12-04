@@ -4,6 +4,7 @@ import Container from '@/components/container/container';
 import useDefaultModelPackages from '@/components/hooks/use-default-model-packages';
 import useInferenceAllocation from '@/components/hooks/use-inference-allocation';
 import useLiveEnv from '@/components/hooks/use-live-env';
+import HostPortsInput from '@/components/inference/host-ports-input';
 import InferenceEnvironmentCard from '@/components/inference/inference-environment-card';
 import InferenceHydrationError from '@/components/inference/inference-hydration-error';
 import InferenceModelList, { ServiceModel } from '@/components/inference/inference-model-list';
@@ -41,6 +42,7 @@ import { usePayerCost, useStartWithSubsidy } from '@/lib/use-subsidy';
 import {
   buildInferenceRestartSpec,
   buildInferenceStartParams,
+  enginePort,
   gpuSelectionErrorCode,
   gpuSelectionMessage,
   launchPlanError,
@@ -55,7 +57,7 @@ import {
   INFERENCE_PATHS,
 } from '@/services/inference-url';
 import { isModelAppType, parseServiceAppType, resolveServiceAppType } from '@/services/service-metadata';
-import { rememberTemplateEnv } from '@/services/template-env-memory';
+import { recallTemplateEnv, rememberTemplateEnv } from '@/services/template-env-memory';
 import {
   buildTemplateRestartParams,
   buildTemplateStartParams,
@@ -66,7 +68,20 @@ import { InferenceFlowType } from '@/types/inference';
 import { requiredEnvVars } from '@/types/templates';
 import { demandOf, GpuDemand, planGpuCount, supportsSecureTls } from '@/utils/env-resources';
 import { formatDuration, roundTokenAmount } from '@/utils/formatters';
+import {
+  buildHostPortsRestartSpec,
+  buildPortsRequest,
+  getHostPortRange,
+  hostPortsChanged,
+  HostPortsValidationError,
+  isHostPortError,
+  mapHostPortError,
+  parseHostPortsParam,
+  selectHostPortInputs,
+  validateHostPorts,
+} from '@/utils/host-ports';
 import { serviceDurationBounds } from '@/utils/service-duration';
+import type { ServiceRestartParams } from '@oceanprotocol/lib';
 import { CircularProgress } from '@mui/material';
 import { useParams } from 'next/navigation';
 import { useRouter } from 'next/router';
@@ -88,6 +103,12 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
   // Quick start goes from the package page straight here, so this is where its user sees the password.
   const asksPassword = flowType === InferenceFlowType.DefaultModel && !isProlongMode;
   const {
+    hostPortInputs,
+    setHostPortInputs,
+    hostPortErrors,
+    setHostPortErrors,
+    hostPortSectionError,
+    setHostPortSectionError,
     selectedEnv,
     jobDurationSeconds,
     selectedModels,
@@ -103,12 +124,51 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     hydrationFailed,
     buildSelectionQuery,
   } = useInferenceContext();
+  const launchContainerPorts = useMemo(
+    () =>
+      flowType === InferenceFlowType.Template
+        ? (selectedTemplate?.exposedPorts ?? [])
+        : [enginePort(modelParamsByModel[selectedModels[0]?.id]?.engine ?? 'vllm')],
+    [flowType, selectedTemplate, modelParamsByModel, selectedModels]
+  );
   const { account, login } = useOceanAccount();
   const { isReady, serviceExtend, serviceStart, serviceRestart } = useP2P();
   const { withNodeAuth } = useNodeTokensContext();
   const { handlePay } = usePaySession();
   // The running service targeted by edit/prolong — set by the manage page when re-entering the flow.
   const targetServiceId = Array.isArray(router.query.serviceId) ? router.query.serviceId[0] : router.query.serviceId;
+  // The service's current host ports (carried on the query by the manage page) — the Edit baseline a
+  // change is measured against, and the prefill source for the host-port inputs.
+  const currentHostPortsForEdit = useMemo(() => parseHostPortsParam(router.query.hostPorts), [router.query.hostPorts]);
+  const hostPortsEdited = useMemo(
+    () =>
+      isEditMode &&
+      hostPortsChanged(
+        launchContainerPorts,
+        currentHostPortsForEdit,
+        selectHostPortInputs(launchContainerPorts, hostPortInputs)
+      ),
+    [isEditMode, launchContainerPorts, currentHostPortsForEdit, hostPortInputs]
+  );
+  // Prefill the Edit host-port inputs from the service's current ports, but only when nothing is in the
+  // inputs yet for this scope — config (the prior step) usually seeds them, and re-seeding here would
+  // overwrite the user's edits. Guarded by scope so a different service/env never inherits them.
+  const hostPortsSeededRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isEditMode || launchContainerPorts.length === 0 || !targetServiceId) {
+      return;
+    }
+    const seedKey = `${targetServiceId}:${launchContainerPorts.join(',')}`;
+    const alreadyHasInputs = launchContainerPorts.some((port) => (hostPortInputs[port] ?? '').trim() !== '');
+    if (hostPortsSeededRef.current === seedKey || alreadyHasInputs) {
+      return;
+    }
+    hostPortsSeededRef.current = seedKey;
+    setHostPortInputs(selectHostPortInputs(launchContainerPorts, currentHostPortsForEdit));
+    // hostPortInputs is read to decide whether to seed, not to seed from — intentionally omitted from
+    // deps so typing into a field can't re-trigger the seed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEditMode, launchContainerPorts, targetServiceId, currentHostPortsForEdit, setHostPortInputs]);
 
   // Which of the four entry branches this session is in — carried on every inference event so each
   // gets its own PostHog funnel. See resolveInferenceBranch for why it needs both flowType and template.
@@ -140,6 +200,53 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
 
   const [launching, setLaunching] = useState(false);
   const [launchError, setLaunchError] = useState<string | null>(null);
+  const reportHostPortFailure = useCallback(
+    (error: unknown): boolean => {
+      const message = error instanceof Error ? error.message : String(error);
+      if (!(error instanceof HostPortsValidationError) && !isHostPortError(message)) return false;
+      setHostPortErrors(
+        error instanceof HostPortsValidationError
+          ? error.errors
+          : mapHostPortError(message, selectHostPortInputs(launchContainerPorts, hostPortInputs))
+      );
+      // On Edit the running service is untouched by a rejected restart, so keep the user on the Edit
+      // form (no navigation) and say so. On a fresh launch nothing was charged — the node 400s before
+      // any lock is created (see note on the no-charge copy). Either way the message is non-destructive.
+      if (isEditMode) {
+        const notice = `${message} Your service is still running on its current ports.`;
+        setHostPortSectionError(notice);
+        setLaunchError(notice);
+        return true;
+      }
+      // Copy accuracy: a client-side HostPortsValidationError is raised BEFORE escrow is touched, so its
+      // own "No charge was made." is true. A node 400, though, lands AFTER ensureEscrowForSelection may
+      // have deposited to escrow — a real tx — but the node never created the service lock, so the user
+      // was not charged for the service even though a deposit (their own reclaimable balance) may exist.
+      // "You were not charged for the service" is accurate in both cases; "No charge was made" is not.
+      const notice =
+        error instanceof HostPortsValidationError ? message : `${message} You were not charged for the service.`;
+      setHostPortSectionError(notice);
+      setLaunchError(notice);
+      const pathname =
+        flowType === InferenceFlowType.Template
+          ? `${detailsPath(INFERENCE_PATHS.services, params.templateId ?? '')}/config`
+          : flowType === InferenceFlowType.CustomModel
+            ? '/inference/custom-models/config'
+            : null;
+      if (pathname) void router.push({ pathname, query: router.query });
+      return true;
+    },
+    [
+      hostPortInputs,
+      launchContainerPorts,
+      flowType,
+      isEditMode,
+      params.templateId,
+      router,
+      setHostPortErrors,
+      setHostPortSectionError,
+    ]
+  );
   // Synchronous re-entrancy guard for the launch handler. `launching`/the disabled button only take
   // effect on the next render commit, so a fast double-click (or a synthetic re-fire) can invoke the
   // handler twice before that commit — and this is the money path (escrow deposit + serviceStart).
@@ -825,20 +932,27 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
       const nodeUri = toNodeUri(selectedEnv.nodeInfo);
       // Full container spec — the node rejects a partial restart spec (image is required whenever
       // anything changes), and the image/tag come from the new params' engine so an engine switch
-      // (vLLM ↔ llama.cpp) relaunches on the right image.
+      // (vLLM ↔ llama.cpp) relaunches on the right image. A model Edit always carries image/tag (the
+      // service is re-imaged from the new params, and the password is re-entered), so it is always a
+      // RESPEC regardless of ports — the host ports only ride along, as `ports`, when the user changed
+      // one. Omitting `ports` keeps the service's current ports; the image/tag are never added *because*
+      // of a port change.
+      const restartSpec = buildInferenceRestartSpec({
+        model,
+        params,
+        hfToken,
+        servicePassword,
+        appType,
+        secureTls: supportsSecureTls(environment),
+      });
       const [job] = await withNodeAuth(selectedEnv.nodeInfo.id, nodeUri, (token) =>
         serviceRestart(
           nodeUri,
           token,
           targetServiceId,
-          buildInferenceRestartSpec({
-            model,
-            params,
-            hfToken,
-            servicePassword,
-            appType,
-            secureTls: supportsSecureTls(environment),
-          })
+          hostPortsEdited
+            ? { ...restartSpec, ports: buildPortsRequest(launchContainerPorts, selectHostPortInputs(launchContainerPorts, hostPortInputs)) }
+            : restartSpec
         )
       );
       if (!job?.serviceId) {
@@ -849,11 +963,19 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
         mode: 'model_edit',
         modelId: model.id,
         engine: params.engine,
+        hostPortsChanged: hostPortsEdited,
         branch,
       });
       await openLaunchedService(job.serviceId);
     } catch (error) {
       console.error('Failed to relaunch inference service:', error);
+      // A port the node rejects (out of range / taken) leaves the service on its current ports — keep
+      // the user on the Edit form with the error on the offending field, not an opaque banner.
+      if (reportHostPortFailure(error)) {
+        const stage = (error as Error & { stage?: string })?.stage ?? 'node_call';
+        captureError('inference_service_relaunch_failed', error, { stage, branch });
+        return;
+      }
       setLaunchError(error instanceof Error ? error.message : 'Failed to relaunch service.');
       const stage = (error as Error & { stage?: string })?.stage ?? 'node_call';
       captureError('inference_service_relaunch_failed', error, { stage, branch });
@@ -874,6 +996,10 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     branch,
     appType,
     environment,
+    hostPortsEdited,
+    launchContainerPorts,
+    hostPortInputs,
+    reportHostPortFailure,
   ]);
 
   // Launch the service for real: single model on a vLLM instance. Escrow is prepared client-side
@@ -954,6 +1080,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
       let startParams;
       try {
         startParams = buildInferenceStartParams({
+          hostPortInputs,
           model,
           params,
           selectedEnv: launchEnv,
@@ -1011,6 +1138,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
       await openLaunchedService(job.serviceId);
     } catch (error) {
       console.error('Failed to launch inference service:', error);
+      if (reportHostPortFailure(error)) return;
       setLaunchError(error instanceof Error ? error.message : 'Failed to launch service.');
       const stage = (error as Error & { stage?: string })?.stage ?? 'node_call';
       captureError('inference_service_start_failed', error, { stage, branch });
@@ -1039,6 +1167,8 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     openLaunchedService,
     branch,
     appType,
+    hostPortInputs,
+    reportHostPortFailure,
   ]);
 
   // Fresh launch of a template app (ComfyUI, …). Mirrors runFreshLaunch but sources the container spec
@@ -1098,6 +1228,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
       let startParams;
       try {
         startParams = await buildTemplateStartParams({
+          hostPortInputs,
           template: selectedTemplate,
           selectedEnv: launchEnv,
           // Launch the exact per-type unit count that was priced/escrowed (see runFreshLaunch note).
@@ -1148,6 +1279,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
       await openLaunchedService(job.serviceId);
     } catch (error) {
       console.error('Failed to launch template service:', error);
+      if (reportHostPortFailure(error)) return;
       setLaunchError(error instanceof Error ? error.message : 'Failed to launch service.');
       const stage = (error as Error & { stage?: string })?.stage ?? 'node_call';
       captureError('inference_service_start_failed', error, { stage, branch });
@@ -1174,6 +1306,8 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     totalCost,
     openLaunchedService,
     branch,
+    hostPortInputs,
+    reportHostPortFailure,
   ]);
 
   // Edit relaunch for a template service: apply the selected template to the SAME running service via
@@ -1199,11 +1333,32 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     setLaunchError(null);
     try {
       const nodeUri = toNodeUri(selectedEnv.nodeInfo);
-      const restartParams = await buildTemplateRestartParams(
-        selectedTemplate,
-        templateEnvValues,
-        supportsSecureTls(environment)
+      // Is this relaunch nothing but a host-port change? Only when the SAME template is selected (the
+      // config step can't switch app, but an app switch elsewhere would change the image → a RESPEC)
+      // and none of its configurable env vars were touched vs what the service launched with. When so,
+      // send a ports-only restart — no image/tag/checksum, so the node does NOT re-image the container;
+      // it just re-maps the ports. Otherwise it's a RESPEC (new image/env), and the changed ports ride
+      // along as `ports`. A port change is never itself the reason image/tag get sent.
+      const seedEnv = recallTemplateEnv({ serviceId: targetServiceId, template: selectedTemplate });
+      const envUnchanged = (selectedTemplate.userConfigurableEnvVars ?? []).every(
+        (spec) => (templateEnvValues[spec.key] ?? '') === (seedEnv[spec.key] ?? '')
       );
+      const sameApp = selectedTemplate.id === params.templateId;
+      const onlyPortsChanged = hostPortsEdited && sameApp && envUnchanged;
+      let restartParams: ServiceRestartParams;
+      if (onlyPortsChanged) {
+        restartParams = buildHostPortsRestartSpec(
+          launchContainerPorts,
+          currentHostPortsForEdit,
+          selectHostPortInputs(launchContainerPorts, hostPortInputs),
+          getHostPortRange(selectedEnv.environment)
+        );
+      } else {
+        const respec = await buildTemplateRestartParams(selectedTemplate, templateEnvValues, supportsSecureTls(environment));
+        restartParams = hostPortsEdited
+          ? { ...respec, ports: buildPortsRequest(launchContainerPorts, selectHostPortInputs(launchContainerPorts, hostPortInputs)) }
+          : respec;
+      }
       const [job] = await withNodeAuth(selectedEnv.nodeInfo.id, nodeUri, (token) =>
         serviceRestart(nodeUri, token, targetServiceId, restartParams)
       );
@@ -1215,11 +1370,20 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
         serviceId: job.serviceId,
         mode: 'template_edit',
         templateId: selectedTemplate.id,
+        hostPortsChanged: hostPortsEdited,
+        portsOnly: onlyPortsChanged,
         branch,
       });
       await openLaunchedService(job.serviceId);
     } catch (error) {
       console.error('Failed to relaunch template service:', error);
+      // A rejected port (out of range / taken) leaves the service on its current ports — keep the user
+      // on the Edit form with the field error rather than an opaque banner.
+      if (reportHostPortFailure(error)) {
+        const stage = (error as Error & { stage?: string })?.stage ?? 'node_call';
+        captureError('inference_service_relaunch_failed', error, { stage, branch });
+        return;
+      }
       setLaunchError(error instanceof Error ? error.message : 'Failed to relaunch service.');
       const stage = (error as Error & { stage?: string })?.stage ?? 'node_call';
       captureError('inference_service_relaunch_failed', error, { stage, branch });
@@ -1237,6 +1401,12 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     openLaunchedService,
     branch,
     environment,
+    hostPortsEdited,
+    launchContainerPorts,
+    hostPortInputs,
+    currentHostPortsForEdit,
+    params.templateId,
+    reportHostPortFailure,
   ]);
 
   const goToNextStep = useCallback(async () => {
@@ -1254,6 +1424,18 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
       branch,
     });
     try {
+      // Validate host ports on both a fresh launch and an Edit (ports can be re-pinned in both). Not on
+      // prolong, which never touches ports. A bad value keeps the user on this form with field errors.
+      if (!isProlongMode) {
+        const errors = validateHostPorts(
+          selectHostPortInputs(launchContainerPorts, hostPortInputs),
+          getHostPortRange(selectedEnv?.environment)
+        );
+        if (Object.keys(errors).length) {
+          reportHostPortFailure(new HostPortsValidationError(errors));
+          return;
+        }
+      }
       // Prolong just extends the running service's paid window (serviceExtend reuses the job's stored
       // resources — same GPU/session, no re-allocation). It's flow-agnostic, so check it before the
       // template branch: otherwise a template prolong falls into runTemplateLaunch and mints a fresh
@@ -1301,6 +1483,10 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     totalCost,
     jobDurationSeconds,
     branch,
+    hostPortInputs,
+    launchContainerPorts,
+    selectedEnv,
+    reportHostPortFailure,
   ]);
 
   return (
@@ -1377,6 +1563,24 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
                 ))}
 
               {/* Models */}
+              {!isProlongMode && (
+                <>
+                  <HostPortsInput
+                    containerPorts={launchContainerPorts}
+                    values={hostPortInputs}
+                    range={getHostPortRange(selectedEnv?.environment)}
+                    errors={hostPortErrors}
+                    sectionError={hostPortSectionError}
+                    onChange={setHostPortInputs}
+                  />
+                  {hostPortsEdited && (
+                    <div role="alert" className="textAccent1">
+                      Changing host ports restarts the service and reassigns its endpoint URL — the current URL will
+                      stop working. Update anything that points at it before you continue.
+                    </div>
+                  )}
+                </>
+              )}
               {models.length > 0 && (
                 <>
                   <div className={styles.sectionHead}>
