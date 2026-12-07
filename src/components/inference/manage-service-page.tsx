@@ -1533,6 +1533,7 @@ const ManageServicePage: React.FC = () => {
               {portsEditing ? (
                 <>
                   <HostPortsInput
+                    inline
                     containerPorts={hostPortContainerPorts}
                     errors={portErrors}
                     onChange={onPortDraftChange}
@@ -1544,8 +1545,7 @@ const ManageServicePage: React.FC = () => {
                   />
                   {portsDraftChanged && (
                     <div role="alert" className="textAccent1">
-                      Changing host ports restarts the container and reassigns its endpoint URL — the current URL will
-                      stop working. Update anything that points at it.
+                      After restart, each changed port will have a new endpoint URL. Its old URL will stop working.
                     </div>
                   )}
                   <div className="actionsGroupMdEnd">

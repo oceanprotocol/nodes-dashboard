@@ -433,6 +433,19 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     goToNextStep();
   };
 
+  const hostPorts = (
+    <HostPortsInput
+      containerPorts={containerPorts}
+      values={hostPortInputs}
+      range={getHostPortRange(selectedEnv?.environment)}
+      errors={hostPortErrors}
+      sectionError={hostPortSectionError}
+      onChange={setHostPortInputs}
+      statuses={hostPortStatuses}
+      usedHostPorts={liveEnv?.serviceOnDemand?.usedHostPorts}
+    />
+  );
+
   return (
     <Container className="pageRoot">
       <SectionTitle
@@ -461,20 +474,6 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
         </div>
       ) : (
         <form className="pageContentWrapper" onSubmit={handleSubmit}>
-          {containerPorts.length > 0 && (
-            <Card direction="column" padding="md" radius="lg" shadow="black" spacing="md" variant="glass-shaded">
-              <HostPortsInput
-                containerPorts={containerPorts}
-                values={hostPortInputs}
-                range={getHostPortRange(selectedEnv?.environment)}
-                errors={hostPortErrors}
-                sectionError={hostPortSectionError}
-                onChange={setHostPortInputs}
-                statuses={hostPortStatuses}
-                usedHostPorts={liveEnv?.serviceOnDemand?.usedHostPorts}
-              />
-            </Card>
-          )}
           {isCustomModelFlow ? (
             <>
               <Card direction="column" padding="md" radius="lg" shadow="black" spacing="md" variant="glass-shaded">
@@ -520,6 +519,7 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                   value={servicePassword}
                 />
                 {isEditMode && <div className="textSecondary">{EDIT_PASSWORD_NOTE}</div>}
+                {hostPorts}
               </Card>
               {modelIds.map((id) => (
                 <ModelParameters
@@ -538,7 +538,7 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                 <h3>{selectedTemplate?.name ?? 'Template'} settings</h3>
                 <div className="textSecondary">
                   {isEditMode
-                    ? 'Update the settings and relaunch. The container restarts on the same environment with the same paid session, so the endpoint URL is unchanged.'
+                    ? 'Update settings and restart within the current paid session.'
                     : 'Optional settings for this app.'}
                 </div>
               </div>
@@ -580,7 +580,7 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                     />
                   )
                 )
-              ) : !showsPicker ? (
+              ) : !showsPicker && !containerPorts.length ? (
                 <div className="textSecondary">This template has no configurable settings.</div>
               ) : null}
               {isEditMode && envSpecs.some((spec) => spec.key === SERVICE_PASSWORD_ENV) && (
@@ -592,6 +592,7 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                   you need.
                 </div>
               )}
+              {hostPorts}
             </Card>
           )}
 

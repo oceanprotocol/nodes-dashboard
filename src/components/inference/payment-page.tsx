@@ -1637,8 +1637,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
                   />
                   {hostPortsEdited && (
                     <div role="alert" className="textAccent1">
-                      Changing host ports restarts the service and reassigns its endpoint URL — the current URL will
-                      stop working. Update anything that points at it before you continue.
+                      After restart, each changed port will have a new endpoint URL. Its old URL will stop working.
                     </div>
                   )}
                 </>
