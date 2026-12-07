@@ -109,6 +109,8 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     setHostPortErrors,
     hostPortSectionError,
     setHostPortSectionError,
+    isHostPortScopeSeeded,
+    markHostPortsSeeded,
     selectedEnv,
     jobDurationSeconds,
     selectedModels,
@@ -150,25 +152,25 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
       ),
     [isEditMode, launchContainerPorts, currentHostPortsForEdit, hostPortInputs]
   );
-  // Prefill the Edit host-port inputs from the service's current ports, but only when nothing is in the
-  // inputs yet for this scope — config (the prior step) usually seeds them, and re-seeding here would
-  // overwrite the user's edits. Guarded by scope so a different service/env never inherits them.
-  const hostPortsSeededRef = useRef<string | null>(null);
+  // Prefill the Edit host-port inputs only when this scope has NOT been seeded yet (e.g. a direct entry
+  // to payment). Config (the prior step) usually seeds and marks the scope; the flag lives in context, so
+  // it survives the config → payment navigation and payment never re-seeds — in particular it must not
+  // use "inputs are empty" as the signal, or clearing every field to auto on config would be undone here.
   useEffect(() => {
-    if (!isEditMode || launchContainerPorts.length === 0 || !targetServiceId) {
+    if (!isEditMode || launchContainerPorts.length === 0 || !targetServiceId || isHostPortScopeSeeded) {
       return;
     }
-    const seedKey = `${targetServiceId}:${launchContainerPorts.join(',')}`;
-    const alreadyHasInputs = launchContainerPorts.some((port) => (hostPortInputs[port] ?? '').trim() !== '');
-    if (hostPortsSeededRef.current === seedKey || alreadyHasInputs) {
-      return;
-    }
-    hostPortsSeededRef.current = seedKey;
+    markHostPortsSeeded();
     setHostPortInputs(selectHostPortInputs(launchContainerPorts, currentHostPortsForEdit));
-    // hostPortInputs is read to decide whether to seed, not to seed from — intentionally omitted from
-    // deps so typing into a field can't re-trigger the seed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isEditMode, launchContainerPorts, targetServiceId, currentHostPortsForEdit, setHostPortInputs]);
+  }, [
+    isEditMode,
+    launchContainerPorts,
+    targetServiceId,
+    isHostPortScopeSeeded,
+    markHostPortsSeeded,
+    currentHostPortsForEdit,
+    setHostPortInputs,
+  ]);
 
   // Which of the four entry branches this session is in — carried on every inference event so each
   // gets its own PostHog funnel. See resolveInferenceBranch for why it needs both flowType and template.

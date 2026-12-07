@@ -132,6 +132,92 @@ export function buildHostPortsRestartSpec(
   return { ports: buildPortsRequest(containerPorts, scoped) };
 }
 
+export type HostPortStatus = 'available' | 'in-use' | 'current' | 'unknown';
+
+type EnvWithServiceOnDemand = { serviceOnDemand?: ComputeEnvironmentServiceOnDemand } | null | undefined;
+
+function parsePort(raw: string | undefined, range: HostPortRange): number | null {
+  const value = (raw ?? '').trim();
+  if (!value || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) return null;
+  const port = Number(value);
+  return port < range[0] || port > range[1] ? null : port;
+}
+
+/**
+ * Per-container-port availability of the typed host port, from the env's live `serviceOnDemand` block:
+ * - empty input (auto) or an invalid/out-of-range value → null (no badge; the field error covers a bad value)
+ * - equals one of the service's OWN current host ports (Edit) → 'current' — those sit in `usedHostPorts`
+ *   too, so they must be excluded before the in-use check or an unchanged Edit would read as red
+ * - listed in `usedHostPorts` → 'in-use'
+ * - env has no `serviceOnDemand` / no `usedHostPorts` → 'unknown' (can't check)
+ * - otherwise → 'available'
+ */
+export function getHostPortAvailability(
+  env: EnvWithServiceOnDemand,
+  inputs: HostPortInputs,
+  opts: { containerPorts: readonly number[]; ownCurrentPorts?: HostPortInputs }
+): Record<string, HostPortStatus | null> {
+  const sod = env?.serviceOnDemand;
+  const range = getHostPortRange(env);
+  const used = sod?.usedHostPorts;
+  const ownPorts = new Set(
+    Object.values(opts.ownCurrentPorts ?? {})
+      .map((value) => parsePort(value, range))
+      .filter((port): port is number => port !== null)
+  );
+  const result: Record<string, HostPortStatus | null> = {};
+  for (const containerPort of opts.containerPorts) {
+    const key = String(containerPort);
+    const port = parsePort(inputs[key], range);
+    if (port === null) {
+      result[key] = null;
+    } else if (ownPorts.has(port)) {
+      result[key] = 'current';
+    } else if (!sod || !used) {
+      result[key] = 'unknown';
+    } else {
+      result[key] = used.includes(port) ? 'in-use' : 'available';
+    }
+  }
+  return result;
+}
+
+/** Field errors for every typed host port the node already has in use (own current ports excluded). */
+export function hostPortsInUseErrors(
+  env: EnvWithServiceOnDemand,
+  inputs: HostPortInputs,
+  opts: { containerPorts: readonly number[]; ownCurrentPorts?: HostPortInputs }
+): HostPortErrors {
+  const availability = getHostPortAvailability(env, inputs, opts);
+  const errors: HostPortErrors = {};
+  for (const [key, status] of Object.entries(availability)) {
+    if (status === 'in-use') errors[key] = `Port ${(inputs[key] ?? '').trim()} is already in use on this node.`;
+  }
+  return errors;
+}
+
+/** The lowest host port in range that is neither daemon-used nor already typed into another field. */
+export function pickFreeHostPort(
+  range: HostPortRange,
+  usedHostPorts: readonly number[] | undefined,
+  alsoTaken: readonly number[]
+): number | null {
+  const taken = new Set<number>([...(usedHostPorts ?? []), ...alsoTaken]);
+  for (let port = range[0]; port <= range[1]; port++) {
+    if (!taken.has(port)) return port;
+  }
+  return null;
+}
+
+/**
+ * `maxPortsPerService` if the requested container-port count exceeds what the node allows per service,
+ * else null (no cap advertised, or within it). Callers show a section error and block submit.
+ */
+export function exceedsMaxPortsPerService(env: EnvWithServiceOnDemand, containerPortCount: number): number | null {
+  const max = env?.serviceOnDemand?.maxPortsPerService;
+  return typeof max === 'number' && max > 0 && containerPortCount > max ? max : null;
+}
+
 export function isHostPortError(message: string): boolean {
   return (
     /\bports?\b/i.test(message) &&

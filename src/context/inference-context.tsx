@@ -90,6 +90,10 @@ type InferenceContextType = {
   setHostPortErrors: (errors: HostPortErrors) => void;
   hostPortSectionError: string | null;
   setHostPortSectionError: (error: string | null) => void;
+  /** Whether the Edit host-port inputs have already been seeded for the current scope. */
+  isHostPortScopeSeeded: boolean;
+  /** Mark the current scope's host-port inputs as seeded (survives config → payment navigation). */
+  markHostPortsSeeded: () => void;
   selectedModels: HuggingFaceModel[];
   setSelectedModels: (models: HuggingFaceModel[]) => void;
   toggleModel: (model: HuggingFaceModel) => void;
@@ -250,6 +254,13 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
   const hostPortInputs = hostPorts.scope === hostPortScope ? hostPorts.inputs : NO_ENV_VALUES;
   const [hostPortErrors, setHostPortErrors] = useState<HostPortErrors>({});
   const [hostPortSectionError, setHostPortSectionError] = useState<string | null>(null);
+  // Whether the Edit host-port inputs have been seeded from the current service for THIS scope. Lives
+  // in context (not a per-page ref) so it survives the config → payment navigation: once config seeds
+  // and clears fields, payment must not re-seed and clobber the user's "switch all to auto". Scope-keyed
+  // like hostPortInputs, so a different service/env/template re-seeds on its own.
+  const [hostPortsSeededScope, setHostPortsSeededScope] = useState<string | null>(null);
+  const isHostPortScopeSeeded = hostPortsSeededScope === hostPortScope;
+  const markHostPortsSeeded = useCallback(() => setHostPortsSeededScope(hostPortScope), [hostPortScope]);
   const setHostPortInputs = useCallback(
     (inputs: HostPortInputs) => {
       setHostPorts({ scope: hostPortScope, inputs });
@@ -794,6 +805,8 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       setHostPortErrors,
       hostPortSectionError,
       setHostPortSectionError,
+      isHostPortScopeSeeded,
+      markHostPortsSeeded,
       selectedModels,
       setSelectedModels,
       toggleModel,
@@ -843,6 +856,8 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       setHostPortInputs,
       hostPortErrors,
       hostPortSectionError,
+      isHostPortScopeSeeded,
+      markHostPortsSeeded,
       selectedModels,
       toggleModel,
       selectSingleModel,

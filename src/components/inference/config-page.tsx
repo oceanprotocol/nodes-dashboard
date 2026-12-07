@@ -55,6 +55,8 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     hostPortErrors,
     setHostPortErrors,
     hostPortSectionError,
+    isHostPortScopeSeeded,
+    markHostPortsSeeded,
     hfToken,
     setHfToken,
     servicePassword,
@@ -77,20 +79,26 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     [isTemplateFlow, selectedTemplate, engine]
   );
   // On Edit, prefill the host-port inputs from the service's current ports (carried on the query by the
-  // manage page). Seeded once per service so the user's own edits are never clobbered by a re-render.
-  const hostPortsSeededRef = useRef<string | null>(null);
+  // manage page). Seeded once per scope — the seed flag lives in context so it survives the config →
+  // payment navigation, so clearing every field to auto on config is not re-seeded away on payment.
   useEffect(() => {
-    if (!isEditMode || containerPorts.length === 0) {
+    if (!isEditMode || containerPorts.length === 0 || isHostPortScopeSeeded) {
       return;
     }
-    const serviceId = firstQueryValue(router.query.serviceId);
-    const seedKey = `${serviceId ?? ''}:${containerPorts.join(',')}`;
-    if (!serviceId || hostPortsSeededRef.current === seedKey) {
+    if (!firstQueryValue(router.query.serviceId)) {
       return;
     }
-    hostPortsSeededRef.current = seedKey;
+    markHostPortsSeeded();
     setHostPortInputs(selectHostPortInputs(containerPorts, parseHostPortsParam(router.query.hostPorts)));
-  }, [isEditMode, containerPorts, router.query.serviceId, router.query.hostPorts, setHostPortInputs]);
+  }, [
+    isEditMode,
+    containerPorts,
+    isHostPortScopeSeeded,
+    markHostPortsSeeded,
+    router.query.serviceId,
+    router.query.hostPorts,
+    setHostPortInputs,
+  ]);
   // Selected models come from context (hydrated centrally from the query params on reload).
   const modelIds = useMemo(() => selectedModels.map((m) => m.id), [selectedModels]);
   const paramRefs = useRef<Record<string, ModelParametersHandle | null>>({});
