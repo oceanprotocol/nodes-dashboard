@@ -71,8 +71,11 @@ import { formatDuration, roundTokenAmount } from '@/utils/formatters';
 import {
   buildHostPortsRestartSpec,
   buildPortsRequest,
+  exceedsMaxPortsPerService,
+  getHostPortAvailability,
   getHostPortRange,
   hostPortsChanged,
+  hostPortsInUseErrors,
   HostPortsValidationError,
   isHostPortError,
   mapHostPortError,
@@ -329,6 +332,27 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
   // again right before paying (runFreshLaunch / runTemplateLaunch), so what's sent is.
   const { env: liveEnvironment, refresh: refreshLiveEnv } = useLiveEnv(selectedEnv?.environment, selectedEnv?.nodeInfo);
   const environment = liveEnvironment ?? selectedEnv?.environment;
+  // Host-port availability badges, from the env's live serviceOnDemand. On Edit, the service's own
+  // current ports are excluded so they read 'current' (neutral), not 'in use' (red).
+  const hostPortStatuses = useMemo(
+    () =>
+      getHostPortAvailability(environment, hostPortInputs, {
+        containerPorts: launchContainerPorts,
+        ownCurrentPorts: isEditMode ? currentHostPortsForEdit : undefined,
+      }),
+    [environment, hostPortInputs, launchContainerPorts, isEditMode, currentHostPortsForEdit]
+  );
+  // useLiveEnv doesn't dial on mount, so badges would show the stale backend snapshot. Dial once per env
+  // — non-forced/coalesced — the first time a port is pinned; never for an all-auto launch, not per key.
+  const liveEnvDialedRef = useRef<string | null>(null);
+  const hasPinnedHostPort = launchContainerPorts.some((port) => (hostPortInputs[port] ?? '').trim() !== '');
+  useEffect(() => {
+    const key = `${selectedEnv?.nodeInfo?.id ?? ''}:${selectedEnv?.environment?.id ?? ''}`;
+    if (hasPinnedHostPort && liveEnvDialedRef.current !== key) {
+      liveEnvDialedRef.current = key;
+      void refreshLiveEnv();
+    }
+  }, [hasPinnedHostPort, selectedEnv?.nodeInfo?.id, selectedEnv?.environment?.id, refreshLiveEnv]);
 
   useEffect(() => {
     if (selectedEnv && isReady) {
@@ -1437,6 +1461,35 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
           reportHostPortFailure(new HostPortsValidationError(errors));
           return;
         }
+        // More container ports than the node allows per service — block before any escrow/relaunch.
+        const overMax = exceedsMaxPortsPerService(environment, launchContainerPorts.length);
+        if (overMax !== null) {
+          const notice = `This node allows at most ${overMax} ports per service.`;
+          setHostPortSectionError(notice);
+          setLaunchError(notice);
+          return;
+        }
+        setHostPortSectionError(null);
+        // Block a port the node already has in use, BEFORE the escrow deposit. Only dial when a port is
+        // pinned (an all-auto launch costs no extra round-trip); re-fetch right before blocking so a
+        // stale snapshot can't reject a freed port, and block ONLY on a fresh node read (`read.fresh`) —
+        // a failed/stale read falls through to the node's own authoritative check rather than guess.
+        const pinned = launchContainerPorts.some((port) => (hostPortInputs[port] ?? '').trim() !== '');
+        if (pinned) {
+          const read = await refreshLiveEnv(true);
+          const inUse = read.fresh
+            ? hostPortsInUseErrors(read.env, selectHostPortInputs(launchContainerPorts, hostPortInputs), {
+                containerPorts: launchContainerPorts,
+                ownCurrentPorts: isEditMode ? currentHostPortsForEdit : undefined,
+              })
+            : {};
+          if (Object.keys(inUse).length) {
+            setHostPortErrors(inUse);
+            setHostPortSectionError('Pick a free host port, then try again.');
+            setLaunchError('A host port you picked is already in use on this node.');
+            return;
+          }
+        }
       }
       // Prolong just extends the running service's paid window (serviceExtend reuses the job's stored
       // resources — same GPU/session, no re-allocation). It's flow-agnostic, so check it before the
@@ -1489,6 +1542,11 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     launchContainerPorts,
     selectedEnv,
     reportHostPortFailure,
+    environment,
+    refreshLiveEnv,
+    currentHostPortsForEdit,
+    setHostPortErrors,
+    setHostPortSectionError,
   ]);
 
   return (
@@ -1574,6 +1632,8 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
                     errors={hostPortErrors}
                     sectionError={hostPortSectionError}
                     onChange={setHostPortInputs}
+                    statuses={hostPortStatuses}
+                    usedHostPorts={environment?.serviceOnDemand?.usedHostPorts}
                   />
                   {hostPortsEdited && (
                     <div role="alert" className="textAccent1">

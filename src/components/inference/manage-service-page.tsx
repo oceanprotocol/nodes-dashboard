@@ -3,6 +3,7 @@ import CopyButton from '@/components/button/copy-button';
 import Card from '@/components/card/card';
 import Container from '@/components/container/container';
 import useJobTemplate from '@/components/hooks/use-job-template';
+import useLiveEnv from '@/components/hooks/use-live-env';
 import HostPortsInput from '@/components/inference/host-ports-input';
 import InferenceEnvironmentCard from '@/components/inference/inference-environment-card';
 import InferenceHydrationError from '@/components/inference/inference-hydration-error';
@@ -61,10 +62,12 @@ import { formatDuration, formatHMS } from '@/utils/formatters';
 import {
   buildHostPortsRestartSpec,
   currentHostPorts,
+  getHostPortAvailability,
   getHostPortRange,
   hostPortsChanged,
   HostPortErrors,
   HostPortInputs,
+  hostPortsInUseErrors,
   HostPortsValidationError,
   isHostPortError,
   mapHostPortError,
@@ -547,6 +550,8 @@ const ManageServicePage: React.FC = () => {
 
   const environment = selectedEnv?.environment ?? null;
   const nodeInfo = selectedEnv?.nodeInfo ?? null;
+  // Live env for host-port availability badges + the in-use re-check on the ports editor's Save.
+  const { env: liveEnv, refresh: refreshLiveEnv } = useLiveEnv(environment, nodeInfo);
 
   // Resources the service ACTUALLY holds, from the node's own job record — authoritative, and the only
   // source when the service was opened from the services table (whose Manage link carries no
@@ -1028,12 +1033,25 @@ const ManageServicePage: React.FC = () => {
   // service is Running with endpoints to remap.
   const canEditPorts = canRestart && isRunning && !isExpired && hostPortContainerPorts.length > 0;
   const portsDraftChanged = hostPortsChanged(hostPortContainerPorts, currentPorts, portDraft);
+  // Availability badges for the editor. The service's own current ports are excluded so an unchanged
+  // field reads 'current' (neutral), not 'in use' (red) — its ports sit in the node's usedHostPorts.
+  const hostPortStatuses = useMemo(
+    () =>
+      getHostPortAvailability(liveEnv, portDraft, {
+        containerPorts: hostPortContainerPorts,
+        ownCurrentPorts: currentPorts,
+      }),
+    [liveEnv, portDraft, hostPortContainerPorts, currentPorts]
+  );
   const openPortsEditor = useCallback(() => {
     setPortDraft(selectHostPortInputs(hostPortContainerPorts, currentPorts));
     setPortErrors({});
     setPortSectionError(null);
     setPortsEditing(true);
-  }, [hostPortContainerPorts, currentPorts]);
+    // useLiveEnv doesn't dial on mount, so the badges would read the stale backend snapshot. Dial once
+    // (non-forced/coalesced) when the editor opens so availability reflects the node's live usedHostPorts.
+    void refreshLiveEnv();
+  }, [hostPortContainerPorts, currentPorts, refreshLiveEnv]);
   const cancelPortsEditor = useCallback(() => {
     setPortsEditing(false);
     setPortErrors({});
@@ -1057,6 +1075,25 @@ const ManageServicePage: React.FC = () => {
     if (!('ports' in spec)) {
       cancelPortsEditor();
       return;
+    }
+    // Block a port the node already has in use, before the restart. Re-fetch right before blocking so a
+    // stale snapshot can't reject a freed port; block ONLY on a fresh node read (`read.fresh`) — a
+    // failed/stale read falls through to the node's own check. Own current ports are excluded (they are
+    // in usedHostPorts but are this service's to keep).
+    const pinned = hostPortContainerPorts.some((port) => (portDraft[port] ?? '').trim() !== '');
+    if (pinned) {
+      const read = await refreshLiveEnv(true);
+      const inUse = read.fresh
+        ? hostPortsInUseErrors(read.env, selectHostPortInputs(hostPortContainerPorts, portDraft), {
+            containerPorts: hostPortContainerPorts,
+            ownCurrentPorts: currentPorts,
+          })
+        : {};
+      if (Object.keys(inUse).length) {
+        setPortErrors(inUse);
+        setPortSectionError('Pick a free host port, then try again.');
+        return;
+      }
     }
     setSavingPorts(true);
     setPortErrors({});
@@ -1093,6 +1130,7 @@ const ManageServicePage: React.FC = () => {
     withNodeAuth,
     serviceRestart,
     cancelPortsEditor,
+    refreshLiveEnv,
     branch,
   ]);
   const onPortDraftChange = useCallback(
@@ -1500,6 +1538,8 @@ const ManageServicePage: React.FC = () => {
                     onChange={onPortDraftChange}
                     range={hostPortRange}
                     sectionError={portSectionError}
+                    statuses={hostPortStatuses}
+                    usedHostPorts={liveEnv?.serviceOnDemand?.usedHostPorts}
                     values={portDraft}
                   />
                   {portsDraftChanged && (
