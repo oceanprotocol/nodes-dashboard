@@ -8936,10 +8936,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@stripe/stripe-js@npm:^1.46.0":
-  version: 1.54.2
-  resolution: "@stripe/stripe-js@npm:1.54.2"
-  checksum: 10c0/cf6ea20039fde28a0edc5562f08120ea820b1f8b8f2cf8b769aa92c0a4799a85e614f4112d8d790238960d0a3e1a194c76f6d2d941aa91acc8fbbc8920e63f02
+"@stripe/stripe-js@npm:^10.4.0":
+  version: 10.4.0
+  resolution: "@stripe/stripe-js@npm:10.4.0"
+  checksum: 10c0/ef078a0811952e5d089862c85f76ebe6d8922cf49dda48a457a97ff1020e6f03fa03b3ab22962adddc09444c946aca346f4e8080f121c010d88d737a0c957a7f
   languageName: node
   linkType: hard
 
@@ -18497,7 +18497,7 @@ __metadata:
     "@privy-io/react-auth": "npm:^3.51.0"
     "@ramp-network/ramp-instant-sdk": "npm:^6.2.0"
     "@stripe/crypto": "npm:^1.1.3"
-    "@stripe/stripe-js": "npm:^1.46.0"
+    "@stripe/stripe-js": "npm:^10.4.0"
     "@svgr/webpack": "npm:^8.1.0"
     "@tanstack/react-query": "npm:^5.28.4"
     "@types/node": "npm:^20"
