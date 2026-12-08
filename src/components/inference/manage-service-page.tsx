@@ -3,8 +3,6 @@ import CopyButton from '@/components/button/copy-button';
 import Card from '@/components/card/card';
 import Container from '@/components/container/container';
 import useJobTemplate from '@/components/hooks/use-job-template';
-import useLiveEnv from '@/components/hooks/use-live-env';
-import HostPortsInput from '@/components/inference/host-ports-input';
 import InferenceEnvironmentCard from '@/components/inference/inference-environment-card';
 import InferenceHydrationError from '@/components/inference/inference-hydration-error';
 import InferenceModelList, { ServiceModel } from '@/components/inference/inference-model-list';
@@ -59,22 +57,7 @@ import { getModelDownload, getServiceReadiness, getServiceStartup, isServiceRead
 import { includedRepoId, isBundle, isCurated } from '@/types/templates';
 import { gpuFeesOf, GpuPlan, gpuPriceOf } from '@/utils/env-resources';
 import { formatDuration, formatHMS } from '@/utils/formatters';
-import {
-  buildHostPortsRestartSpec,
-  currentHostPorts,
-  getHostPortAvailability,
-  getHostPortRange,
-  hostPortsChanged,
-  HostPortErrors,
-  HostPortInputs,
-  hostPortsInUseErrors,
-  HostPortsValidationError,
-  isHostPortError,
-  mapHostPortError,
-  selectHostPortInputs,
-  serializeHostPortsParam,
-  validateHostPorts,
-} from '@/utils/host-ports';
+import { currentHostPorts, HostPortInputs, isHostPortError, serializeHostPortsParam } from '@/utils/host-ports';
 import { resourceDescriptionsById } from '@/utils/resources';
 import { serviceDurationBounds } from '@/utils/service-duration';
 import BoltOutlinedIcon from '@mui/icons-material/BoltOutlined';
@@ -550,8 +533,6 @@ const ManageServicePage: React.FC = () => {
 
   const environment = selectedEnv?.environment ?? null;
   const nodeInfo = selectedEnv?.nodeInfo ?? null;
-  // Live env for host-port availability badges + the in-use re-check on the ports editor's Save.
-  const { env: liveEnv, refresh: refreshLiveEnv } = useLiveEnv(environment, nodeInfo);
 
   // Resources the service ACTUALLY holds, from the node's own job record — authoritative, and the only
   // source when the service was opened from the services table (whose Manage link carries no
@@ -1011,136 +992,9 @@ const ManageServicePage: React.FC = () => {
   const baseUrl = serviceBaseUrl(job);
   const docsUrl = serviceDocsUrl(job, baseUrl);
 
-  // Host-port editing (ports-only serviceRestart). The container ports come from the job record, and
-  // the current host port for each is read off the live endpoints — that's what the fields seed to and
-  // what a change is measured against. A port remap is NOT a RESPEC: the spec carries only `ports`, no
-  // image/tag, so the node keeps the running image and just re-maps the ports.
-  const hostPortContainerPorts = useMemo(
-    () =>
-      job?.exposedPorts?.length
-        ? job.exposedPorts
-        : Array.from(new Set((job?.endpoints ?? []).map((endpoint) => endpoint.containerPort))),
-    [job?.exposedPorts, job?.endpoints]
-  );
+  // The service's current host port per container port, read off its live endpoints — carried to the
+  // Edit flow so it can prefill the host-port inputs and tell a real change from a no-op.
   const currentPorts = useMemo<HostPortInputs>(() => currentHostPorts(job?.endpoints ?? []), [job?.endpoints]);
-  const hostPortRange = useMemo(() => getHostPortRange(environment), [environment]);
-  const [portsEditing, setPortsEditing] = useState(false);
-  const [portDraft, setPortDraft] = useState<HostPortInputs>({});
-  const [portErrors, setPortErrors] = useState<HostPortErrors>({});
-  const [portSectionError, setPortSectionError] = useState<string | null>(null);
-  const [savingPorts, setSavingPorts] = useState(false);
-  // A ports-only restart is a container restart, so gate it exactly like Restart, and only while the
-  // service is Running with endpoints to remap.
-  const canEditPorts = canRestart && isRunning && !isExpired && hostPortContainerPorts.length > 0;
-  const portsDraftChanged = hostPortsChanged(hostPortContainerPorts, currentPorts, portDraft);
-  // Availability badges for the editor. The service's own current ports are excluded so an unchanged
-  // field reads 'current' (neutral), not 'in use' (red) — its ports sit in the node's usedHostPorts.
-  const hostPortStatuses = useMemo(
-    () =>
-      getHostPortAvailability(liveEnv, portDraft, {
-        containerPorts: hostPortContainerPorts,
-        ownCurrentPorts: currentPorts,
-      }),
-    [liveEnv, portDraft, hostPortContainerPorts, currentPorts]
-  );
-  const openPortsEditor = useCallback(() => {
-    setPortDraft(selectHostPortInputs(hostPortContainerPorts, currentPorts));
-    setPortErrors({});
-    setPortSectionError(null);
-    setPortsEditing(true);
-    // useLiveEnv doesn't dial on mount, so the badges would read the stale backend snapshot. Dial once
-    // (non-forced/coalesced) when the editor opens so availability reflects the node's live usedHostPorts.
-    void refreshLiveEnv();
-  }, [hostPortContainerPorts, currentPorts, refreshLiveEnv]);
-  const cancelPortsEditor = useCallback(() => {
-    setPortsEditing(false);
-    setPortErrors({});
-    setPortSectionError(null);
-  }, []);
-  const savePorts = useCallback(async () => {
-    if (!nodeUri || !nodePeerId || !account.address || !id || !job) {
-      return;
-    }
-    let spec;
-    try {
-      spec = buildHostPortsRestartSpec(hostPortContainerPorts, currentPorts, portDraft, hostPortRange);
-    } catch (error) {
-      if (error instanceof HostPortsValidationError) {
-        setPortErrors(error.errors);
-        return;
-      }
-      throw error;
-    }
-    // Nothing changed — the builder emits no `ports`. Keep the current mapping, just close the editor.
-    if (!('ports' in spec)) {
-      cancelPortsEditor();
-      return;
-    }
-    // Block a port the node already has in use, before the restart. Re-fetch right before blocking so a
-    // stale snapshot can't reject a freed port; block ONLY on a fresh node read (`read.fresh`) — a
-    // failed/stale read falls through to the node's own check. Own current ports are excluded (they are
-    // in usedHostPorts but are this service's to keep).
-    const pinned = hostPortContainerPorts.some((port) => (portDraft[port] ?? '').trim() !== '');
-    if (pinned) {
-      const read = await refreshLiveEnv(true);
-      const inUse = read.fresh
-        ? hostPortsInUseErrors(read.env, selectHostPortInputs(hostPortContainerPorts, portDraft), {
-            containerPorts: hostPortContainerPorts,
-            ownCurrentPorts: currentPorts,
-          })
-        : {};
-      if (Object.keys(inUse).length) {
-        setPortErrors(inUse);
-        setPortSectionError('Pick a free host port, then try again.');
-        return;
-      }
-    }
-    setSavingPorts(true);
-    setPortErrors({});
-    setPortSectionError(null);
-    try {
-      await withNodeAuth(nodePeerId, nodeUri, (token) => serviceRestart(nodeUri, token, id, spec));
-      posthog.capture('inference_service_ports_changed', { serviceId: id, nodeId: nodePeerId, branch });
-      setPortsEditing(false);
-      // The new endpoints (and their URLs) land on the next poll; re-kick it so they show promptly.
-      setPollEpoch((epoch) => epoch + 1);
-    } catch (error) {
-      // The restart was rejected, so the service is untouched and still serving on its current ports.
-      const message = error instanceof Error ? error.message : String(error);
-      if (isHostPortError(message)) {
-        setPortErrors(mapHostPortError(message, selectHostPortInputs(hostPortContainerPorts, portDraft)));
-        setPortSectionError(`${message} Your service is still running on its current ports.`);
-      } else {
-        setPortSectionError(`${message} Your service is still running on its current ports.`);
-      }
-      captureError('inference_service_ports_change_failed', error, { stage: 'node_call', service_id: id, branch });
-    } finally {
-      setSavingPorts(false);
-    }
-  }, [
-    nodeUri,
-    nodePeerId,
-    account.address,
-    id,
-    job,
-    hostPortContainerPorts,
-    currentPorts,
-    portDraft,
-    hostPortRange,
-    withNodeAuth,
-    serviceRestart,
-    cancelPortsEditor,
-    refreshLiveEnv,
-    branch,
-  ]);
-  const onPortDraftChange = useCallback(
-    (values: HostPortInputs) => {
-      setPortDraft(values);
-      setPortErrors(validateHostPorts(selectHostPortInputs(hostPortContainerPorts, values), hostPortRange));
-      setPortSectionError(null);
-    },
-    [hostPortContainerPorts, hostPortRange]
-  );
   // A curated model answers only to its served name, which is known only from its launch flags.
   const primaryModelName = isCuratedService
     ? (curatedModels[0]?.params?.servedModelName ?? '<model id from GET /v1/models>')
@@ -1513,65 +1367,6 @@ const ManageServicePage: React.FC = () => {
                   <h3>Resource usage</h3>
                   <div className="textSecondary">This node doesn&apos;t report runtime metrics.</div>
                 </>
-              )}
-            </Card>
-          )}
-
-          {/* Host ports — a ports-only serviceRestart (no image/tag), so the container keeps its image
-              and only the host→container port mapping changes. Offered only while Running with ports to
-              remap; a remap changes the endpoint URL, so it is kept out of the way behind an expander. */}
-          {canEditPorts && (
-            <Card direction="column" padding="md" radius="lg" shadow="black" spacing="md" variant="glass-shaded">
-              <div className={styles.howToHead}>
-                <h3>Host ports</h3>
-                {!portsEditing && (
-                  <Button color="accent1" contentBefore={<EditOutlinedIcon />} onClick={openPortsEditor} size="sm" variant="outlined">
-                    Change host ports
-                  </Button>
-                )}
-              </div>
-              {portsEditing ? (
-                <>
-                  <HostPortsInput
-                    inline
-                    containerPorts={hostPortContainerPorts}
-                    errors={portErrors}
-                    onChange={onPortDraftChange}
-                    range={hostPortRange}
-                    sectionError={portSectionError}
-                    statuses={hostPortStatuses}
-                    usedHostPorts={liveEnv?.serviceOnDemand?.usedHostPorts}
-                    values={portDraft}
-                  />
-                  {portsDraftChanged && (
-                    <div role="alert" className="textAccent1">
-                      After restart, each changed port will have a new endpoint URL. Its old URL will stop working.
-                    </div>
-                  )}
-                  <div className="actionsGroupMdEnd">
-                    <Button onClick={cancelPortsEditor} size="md" variant="transparent">
-                      Cancel
-                    </Button>
-                    <Button
-                      color="accent1"
-                      disabled={!portsDraftChanged || Object.keys(portErrors).length > 0 || savingPorts}
-                      loading={savingPorts}
-                      onClick={savePorts}
-                      size="md"
-                      variant="filled"
-                    >
-                      Save &amp; restart
-                    </Button>
-                  </div>
-                </>
-              ) : (
-                <div className={styles.endpoints}>
-                  {hostPortContainerPorts.map((port) => (
-                    <div key={port} className="textSecondary">
-                      Container port {port} → host port {currentPorts[port] ?? 'auto'}
-                    </div>
-                  ))}
-                </div>
               )}
             </Card>
           )}

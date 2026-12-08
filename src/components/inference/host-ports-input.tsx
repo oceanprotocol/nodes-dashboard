@@ -7,8 +7,6 @@ import { useEffect, useId, useRef, useState } from 'react';
 import styles from './host-ports-input.module.css';
 
 export type HostPortsInputProps = {
-  /** The manage page already supplies its own heading and edit button. */
-  inline?: boolean;
   containerPorts: readonly number[];
   values: HostPortInputs;
   range: HostPortRange;
@@ -30,7 +28,6 @@ const STATUS_BADGE: Record<HostPortStatus, { label: string; className: string }>
 };
 
 export default function HostPortsInput({
-  inline = false,
   containerPorts,
   values,
   range,
@@ -45,7 +42,7 @@ export default function HostPortsInput({
   const [expanded, setExpanded] = useState(false);
   const hasError = Boolean(sectionError) || containerPorts.some((port) => errors?.[port]);
   useEffect(() => {
-    if (!hasError || inline) return;
+    if (!hasError) return;
     setExpanded(true);
     const frame = requestAnimationFrame(() => {
       const panel = panelRef.current;
@@ -56,35 +53,33 @@ export default function HostPortsInput({
       target?.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [hasError, errors, sectionError, inline]);
+  }, [hasError, errors, sectionError]);
 
   if (!containerPorts.length) return null;
-  const open = inline || expanded;
+  const open = expanded;
   const assigned = containerPorts.map((port) => values[port]?.trim());
   const summary = assigned.some(Boolean)
     ? assigned.map((host, i) => `${containerPorts[i]} → ${host || 'Auto'}`).join(' · ')
     : 'Assigned automatically';
 
   return (
-    <div className={inline ? undefined : styles.section}>
-      {!inline && (
-        <button
-          aria-controls={id}
-          aria-expanded={open}
-          className={styles.toggle}
-          onClick={() => setExpanded(!open)}
-          type="button"
-        >
-          <span className={styles.icon}>
-            <SettingsEthernetIcon fontSize="small" />
-          </span>
-          <span className={styles.identity}>
-            <strong>Host ports</strong>
-            <span>{summary}</span>
-          </span>
-          <ExpandMoreIcon className={styles.chevron} fontSize="small" />
-        </button>
-      )}
+    <div className={styles.section}>
+      <button
+        aria-controls={id}
+        aria-expanded={open}
+        className={styles.toggle}
+        onClick={() => setExpanded(!open)}
+        type="button"
+      >
+        <span className={styles.icon}>
+          <SettingsEthernetIcon fontSize="small" />
+        </span>
+        <span className={styles.identity}>
+          <strong>Host ports</strong>
+          <span>{summary}</span>
+        </span>
+        <ExpandMoreIcon className={styles.chevron} fontSize="small" />
+      </button>
       <div className={styles.panel} hidden={!open} id={id} ref={panelRef}>
         {sectionError && (
           <div role="alert" className={styles.error} tabIndex={-1}>
