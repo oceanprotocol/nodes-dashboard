@@ -92,6 +92,8 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     () => (isEditMode ? parseHostPortsParam(router.query.hostPorts) : undefined),
     [isEditMode, router.query.hostPorts]
   );
+  // The live env's advertised range (the snapshot's until read, the default when neither advertises one).
+  const hostPortRange = getHostPortRange(liveEnv);
   const hostPortStatuses = useMemo(
     () => getHostPortAvailability(liveEnv, hostPortInputs, { containerPorts, ownCurrentPorts }),
     [liveEnv, hostPortInputs, containerPorts, ownCurrentPorts]
@@ -109,8 +111,9 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     }
   }, [hasPinnedHostPort, selectedEnv?.nodeInfo?.id, selectedEnv?.environment?.id, refreshLiveEnv]);
   // On Edit, prefill the host-port inputs from the service's current ports (carried on the query by the
-  // manage page). Seeded once per scope — the seed flag lives in context so it survives the config →
-  // payment navigation, so clearing every field to auto on config is not re-seeded away on payment.
+  // manage page). Seeded once per scope per Edit session (the manage page resets the flag on Edit) — the
+  // flag lives in context so it survives the config → payment navigation, so clearing every field to
+  // auto on config is not re-seeded away on payment.
   useEffect(() => {
     if (!isEditMode || containerPorts.length === 0 || isHostPortScopeSeeded) {
       return;
@@ -321,7 +324,7 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     {
       const errors = validateHostPorts(
         selectHostPortInputs(containerPorts, hostPortInputs),
-        getHostPortRange(selectedEnv?.environment)
+        hostPortRange
       );
       setHostPortErrors(errors);
       if (Object.keys(errors).length) return;
@@ -437,7 +440,7 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     <HostPortsInput
       containerPorts={containerPorts}
       values={hostPortInputs}
-      range={getHostPortRange(selectedEnv?.environment)}
+      range={hostPortRange}
       errors={hostPortErrors}
       sectionError={hostPortSectionError}
       onChange={setHostPortInputs}

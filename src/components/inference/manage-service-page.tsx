@@ -246,6 +246,7 @@ const ManageServicePage: React.FC = () => {
     hydrationFailed,
     buildSelectionQuery,
     setServicePassword,
+    resetHostPortsSeeded,
   } = useInferenceContext();
   const { account, ocean } = useOceanAccount();
   const { getServiceStatus, serviceRestart } = useP2P();
@@ -1012,6 +1013,9 @@ const ManageServicePage: React.FC = () => {
     // The service's current host ports, so the Edit steps can prefill the host-port inputs and tell a
     // real change from a no-op (the node echoes ports only via the live endpoints the manage page holds).
     const hostPortsParam = serializeHostPortsParam(currentPorts);
+    // A new Edit session: re-seed the host-port inputs from these current ports, even when the provider
+    // still remembers seeding this same scope on an earlier visit (e.g. before a restart moved a port).
+    resetHostPortsSeeded();
     // A template service re-enters the template flow at the config (reconfigure) step; a model service
     // re-enters the model picker. buildSelectionQuery already carries the template/model selection.
     if (template) {

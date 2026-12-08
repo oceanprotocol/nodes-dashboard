@@ -332,6 +332,9 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
   // again right before paying (runFreshLaunch / runTemplateLaunch), so what's sent is.
   const { env: liveEnvironment, refresh: refreshLiveEnv } = useLiveEnv(selectedEnv?.environment, selectedEnv?.nodeInfo);
   const environment = liveEnvironment ?? selectedEnv?.environment;
+  // Validate/show/restart against the resolved env's advertised range — the carried snapshot may lack
+  // serviceOnDemand while the node advertises one. Falls back to the default when neither does.
+  const hostPortRange = getHostPortRange(environment);
   // Host-port availability badges, from the env's live serviceOnDemand. On Edit, the service's own
   // current ports are excluded so they read 'current' (neutral), not 'in use' (red).
   const hostPortStatuses = useMemo(
@@ -1377,7 +1380,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
           launchContainerPorts,
           currentHostPortsForEdit,
           selectHostPortInputs(launchContainerPorts, hostPortInputs),
-          getHostPortRange(selectedEnv.environment)
+          hostPortRange
         );
       } else {
         const respec = await buildTemplateRestartParams(selectedTemplate, templateEnvValues, supportsSecureTls(environment));
@@ -1433,6 +1436,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     currentHostPortsForEdit,
     params.templateId,
     reportHostPortFailure,
+    hostPortRange,
   ]);
 
   const goToNextStep = useCallback(async () => {
@@ -1455,7 +1459,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
       if (!isProlongMode) {
         const errors = validateHostPorts(
           selectHostPortInputs(launchContainerPorts, hostPortInputs),
-          getHostPortRange(selectedEnv?.environment)
+          hostPortRange
         );
         if (Object.keys(errors).length) {
           reportHostPortFailure(new HostPortsValidationError(errors));
@@ -1540,13 +1544,13 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     branch,
     hostPortInputs,
     launchContainerPorts,
-    selectedEnv,
     reportHostPortFailure,
     environment,
     refreshLiveEnv,
     currentHostPortsForEdit,
     setHostPortErrors,
     setHostPortSectionError,
+    hostPortRange,
   ]);
 
   return (
@@ -1628,7 +1632,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
                   <HostPortsInput
                     containerPorts={launchContainerPorts}
                     values={hostPortInputs}
-                    range={getHostPortRange(selectedEnv?.environment)}
+                    range={hostPortRange}
                     errors={hostPortErrors}
                     sectionError={hostPortSectionError}
                     onChange={setHostPortInputs}

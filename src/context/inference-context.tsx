@@ -94,6 +94,11 @@ type InferenceContextType = {
   isHostPortScopeSeeded: boolean;
   /** Mark the current scope's host-port inputs as seeded (survives config → payment navigation). */
   markHostPortsSeeded: () => void;
+  /**
+   * Forget which scope was seeded, so the next config/payment visit re-seeds from the service's current
+   * ports. Call at the start of each Edit session (not between config and payment).
+   */
+  resetHostPortsSeeded: () => void;
   selectedModels: HuggingFaceModel[];
   setSelectedModels: (models: HuggingFaceModel[]) => void;
   toggleModel: (model: HuggingFaceModel) => void;
@@ -261,6 +266,7 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
   const [hostPortsSeededScope, setHostPortsSeededScope] = useState<string | null>(null);
   const isHostPortScopeSeeded = hostPortsSeededScope === hostPortScope;
   const markHostPortsSeeded = useCallback(() => setHostPortsSeededScope(hostPortScope), [hostPortScope]);
+  const resetHostPortsSeeded = useCallback(() => setHostPortsSeededScope(null), []);
   const setHostPortInputs = useCallback(
     (inputs: HostPortInputs) => {
       setHostPorts({ scope: hostPortScope, inputs });
@@ -807,6 +813,7 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       setHostPortSectionError,
       isHostPortScopeSeeded,
       markHostPortsSeeded,
+      resetHostPortsSeeded,
       selectedModels,
       setSelectedModels,
       toggleModel,
@@ -834,6 +841,7 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       setTemplateEnvValues,
       clearSelection: () => {
         setHostPortInputs({});
+        resetHostPortsSeeded();
         setSelectedModels([]);
         setSelectedEnv(null);
         setHfToken('');
@@ -858,6 +866,7 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       hostPortSectionError,
       isHostPortScopeSeeded,
       markHostPortsSeeded,
+      resetHostPortsSeeded,
       selectedModels,
       toggleModel,
       selectSingleModel,
