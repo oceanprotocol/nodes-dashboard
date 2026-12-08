@@ -55,7 +55,7 @@ import {
   INFERENCE_PATHS,
 } from '@/services/inference-url';
 import { isModelAppType, parseServiceAppType, resolveServiceAppType } from '@/services/service-metadata';
-import { storeLaunchedServicePassword } from '@/services/service-password-memory';
+import { readRememberServicePassword, storeLaunchedServicePassword } from '@/services/service-password-memory';
 import { rememberTemplateEnv } from '@/services/template-env-memory';
 import {
   buildTemplateRestartParams,
@@ -100,7 +100,6 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     servicePassword,
     setServicePassword,
     forgetServicePassword,
-    rememberServicePassword,
     hydrateFromUrlFinished,
     hydrationFailed,
     buildSelectionQuery,
@@ -660,7 +659,8 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
       storeLaunchedServicePassword(
         serviceId,
         flowType === InferenceFlowType.Template ? templateEnvValues[SERVICE_PASSWORD_ENV] : servicePassword,
-        rememberServicePassword
+        // Read now, not from this render: the checkbox can change while the launch is pending.
+        readRememberServicePassword()
       );
       await router
         .push({
@@ -670,15 +670,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
         .catch(() => false);
       forgetServicePassword();
     },
-    [
-      router,
-      buildManageQuery,
-      forgetServicePassword,
-      flowType,
-      templateEnvValues,
-      servicePassword,
-      rememberServicePassword,
-    ]
+    [router, buildManageQuery, forgetServicePassword, flowType, templateEnvValues, servicePassword]
   );
 
   // Prolong: extend the running service's lifetime by jobDurationSeconds (the extra time picked in
