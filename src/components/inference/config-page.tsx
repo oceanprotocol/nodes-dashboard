@@ -304,7 +304,11 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
       const errors: Record<string, string> = {};
       for (const spec of envSpecs) {
         const value = (envInputs[spec.key] ?? '').trim();
-        if (spec.required && !value) {
+        if (spec.key === SERVICE_PASSWORD_ENV) {
+          if (!isValidServicePassword(value)) {
+            errors[spec.key] = SERVICE_PASSWORD_RULE;
+          }
+        } else if (spec.required && !value) {
           errors[spec.key] = `${spec.key} is required for this template.`;
         } else if (
           spec.key === SERVICE_PASSWORD_ENV ? !isValidServicePassword(value) : !validateEnvValue(spec, value)
@@ -403,19 +407,12 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                 />
                 <ServicePasswordInput
                   hint={passwordHint(servicePassword)}
-                  label={
-                    <div>
-                      {SERVICE_PASSWORD_ENV}{' '}
-                      <Tooltip title="Send this password as `Authorization: Bearer <password>` (the API key in OpenAI clients).">
-                        <InfoOutlinedIcon className="textAccent1" fontSize="small" />
-                      </Tooltip>
-                    </div>
-                  }
                   name={SERVICE_PASSWORD_ENV}
                   onChange={(value) => {
                     passwordTouchedRef.current = true;
                     setServicePassword(value);
                   }}
+                  tooltip="Send this password as `Authorization: Bearer <password>` (the API key in OpenAI clients)."
                   value={servicePassword}
                 />
               </Card>
@@ -460,7 +457,6 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                       errorText={envErrors[spec.key]}
                       hint={passwordHint(envInputs[spec.key] ?? '')}
                       key={spec.key}
-                      label={spec.required ? `${spec.key} (required)` : spec.key}
                       name={spec.key}
                       onChange={(value) => setEnvValue(spec.key, value)}
                       value={envInputs[spec.key] ?? ''}

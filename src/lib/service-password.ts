@@ -6,7 +6,9 @@ const MAX_PASSWORD_BYTES = 72;
 export const isValidServicePassword = (value: string) =>
   /^\S+$/.test(value) && new TextEncoder().encode(value).length <= MAX_PASSWORD_BYTES;
 
-export const SERVICE_PASSWORD_RULE = `${SERVICE_PASSWORD_ENV} must be 1-${MAX_PASSWORD_BYTES} characters with no spaces.`;
+export const SERVICE_PASSWORD_LABEL = 'Service password';
+
+export const SERVICE_PASSWORD_RULE = `${SERVICE_PASSWORD_LABEL} must be 1-${MAX_PASSWORD_BYTES} characters with no spaces.`;
 
 export const SERVICE_PASSWORD_OWN_HINT = `Generated at random. You can type your own instead: 1-${MAX_PASSWORD_BYTES} characters, no spaces.`;
 

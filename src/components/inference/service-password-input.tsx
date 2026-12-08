@@ -3,8 +3,9 @@ import CopyButton from '@/components/button/copy-button';
 import Checkbox from '@/components/checkbox/checkbox';
 import Input from '@/components/input/input';
 import { useInferenceContext } from '@/context/inference-context';
-import { generateServicePassword, SERVICE_PASSWORD_OWN_HINT } from '@/lib/service-password';
+import { generateServicePassword, SERVICE_PASSWORD_LABEL, SERVICE_PASSWORD_OWN_HINT } from '@/lib/service-password';
 import AutorenewIcon from '@mui/icons-material/Autorenew';
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { Tooltip } from '@mui/material';
 import classNames from 'classnames';
 import styles from './service-password-input.module.css';
@@ -12,9 +13,9 @@ import styles from './service-password-input.module.css';
 type ServicePasswordInputProps = {
   errorText?: string;
   hint?: React.ReactNode;
-  label: React.ReactNode;
   name: string;
   onChange: (value: string) => void;
+  tooltip?: string;
   value: string;
 };
 
@@ -22,9 +23,9 @@ type ServicePasswordInputProps = {
 const ServicePasswordInput: React.FC<ServicePasswordInputProps> = ({
   errorText,
   hint = SERVICE_PASSWORD_OWN_HINT,
-  label,
   name,
   onChange,
+  tooltip,
   value,
 }) => {
   const { rememberServicePassword, setRememberServicePassword } = useInferenceContext();
@@ -32,6 +33,7 @@ const ServicePasswordInput: React.FC<ServicePasswordInputProps> = ({
   return (
     <div className={`ph-no-capture ${styles.root}`}>
       <Input
+        ariaLabel={SERVICE_PASSWORD_LABEL}
         className={styles.input}
         endAdornment={
           <div className={styles.actions}>
@@ -52,7 +54,18 @@ const ServicePasswordInput: React.FC<ServicePasswordInputProps> = ({
         }
         errorText={errorText}
         hint={hint}
-        label={label}
+        label={
+          tooltip ? (
+            <span className={styles.label}>
+              {SERVICE_PASSWORD_LABEL}
+              <Tooltip title={tooltip}>
+                <InfoOutlinedIcon className="textAccent1" fontSize="small" />
+              </Tooltip>
+            </span>
+          ) : (
+            SERVICE_PASSWORD_LABEL
+          )
+        }
         name={name}
         onChange={(e) => onChange(e.target.value)}
         size="md"

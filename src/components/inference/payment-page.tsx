@@ -1444,7 +1444,6 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
                     <h3>Password</h3>
                   </div>
                   <ServicePasswordInput
-                    label={SERVICE_PASSWORD_ENV}
                     name={SERVICE_PASSWORD_ENV}
                     onChange={setServicePassword}
                     value={servicePassword}
