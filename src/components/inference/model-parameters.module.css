@@ -84,6 +84,11 @@
     gap: 8px;
     justify-content: space-between;
   }
+
+  .subsectionHead .modeTabs {
+    flex-direction: row;
+    flex-shrink: 0;
+  }
 }
 
 .divider {
@@ -112,6 +117,12 @@
 }
 
 /* Custom key/value param rows (extra launch flags editor). */
+.jsonEditor textarea {
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 20px;
+}
+
 .paramRows {
   display: flex;
   flex-direction: column;
@@ -137,5 +148,12 @@
         grid-column: 2;
       }
     }
+  }
+
+  .paramRowsFooter {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
   }
 }
