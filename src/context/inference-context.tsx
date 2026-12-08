@@ -104,6 +104,8 @@ type InferenceContextType = {
   /** Keep the launched service's password in this tab, so its manage page can show it. */
   rememberServicePassword: boolean;
   setRememberServicePassword: (remember: boolean) => void;
+  /** The latest choice, for async work that started before the checkbox changed. */
+  shouldRememberServicePassword: () => boolean;
   jobDurationSeconds: number;
   setJobDurationSeconds: (seconds: number) => void;
   /**
@@ -238,6 +240,7 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
   const [hfToken, setHfTokenState] = useState<string>('');
   const [servicePassword, setServicePassword] = useState<string>('');
   const [rememberServicePassword, setRememberServicePasswordState] = useState(true);
+  const rememberServicePasswordRef = useRef(true);
   const [jobDurationSeconds, setJobDurationSeconds] = useState<number>(0);
   const [engine, setEngineState] = useState<InferenceEngine>(DEFAULT_INFERENCE_ENGINE);
   const [modelParamsByModel, setModelParamsByModel] = useState<Record<string, ModelParameters>>({});
@@ -339,10 +342,14 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
     if (stored) {
       setHfTokenState(stored);
     }
-    setRememberServicePasswordState(readRememberServicePassword());
+    const remember = readRememberServicePassword();
+    rememberServicePasswordRef.current = remember;
+    setRememberServicePasswordState(remember);
   }, []);
 
+  const shouldRememberServicePassword = useCallback(() => rememberServicePasswordRef.current, []);
   const setRememberServicePassword = useCallback((remember: boolean) => {
+    rememberServicePasswordRef.current = remember;
     setRememberServicePasswordState(remember);
     writeRememberServicePassword(remember);
   }, []);
@@ -789,6 +796,7 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       forgetServicePassword,
       rememberServicePassword,
       setRememberServicePassword,
+      shouldRememberServicePassword,
       jobDurationSeconds,
       setJobDurationSeconds,
       engine,
@@ -832,6 +840,7 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       forgetServicePassword,
       rememberServicePassword,
       setRememberServicePassword,
+      shouldRememberServicePassword,
       jobDurationSeconds,
       engine,
       setEngine,
