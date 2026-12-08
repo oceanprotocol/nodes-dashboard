@@ -23,9 +23,10 @@ function toJsonValue(value: string): JsonParamValue {
 }
 
 /**
- * Serialize custom params as a JSON object: bare flags become `true`, bare `no-<key>` flags
- * `<key>: false`, numeric values numbers, and JSON-encoded values (`{...}` / `[...]`) nested objects. Later rows win on a repeated key, matching
- * the command line, where the last occurrence of a flag wins.
+ * Serialize custom params as a JSON object: bare flags become `true`, bare `no-<key>` / `--no-<key>`
+ * flags `<key>: false`, numeric values numbers, and JSON-encoded values (`{...}` / `[...]`) nested
+ * objects. Single-dash flags such as `-no-kvu` are kept verbatim, since `false` re-emits as `--no-<key>`.
+ * Later rows win on a repeated key, matching the command line, where the last occurrence of a flag wins.
  */
 export function customParamsToJson(params: CustomParam[]): string {
   if (params.length === 0) {
@@ -33,10 +34,7 @@ export function customParamsToJson(params: CustomParam[]): string {
   }
   const object: Record<string, JsonParamValue> = {};
   for (const { key, value } of params) {
-    const negated = key
-      .trim()
-      .replace(/^-+/, '')
-      .match(/^no-(.+)$/);
+    const negated = key.trim().match(/^(?:--)?no-(.+)$/);
     if (negated && !value.trim()) {
       object[negated[1]] = false;
     } else {
