@@ -55,6 +55,7 @@ import {
   INFERENCE_PATHS,
 } from '@/services/inference-url';
 import { isModelAppType, parseServiceAppType, resolveServiceAppType } from '@/services/service-metadata';
+import { storeLaunchedServicePassword } from '@/services/service-password-memory';
 import { rememberTemplateEnv } from '@/services/template-env-memory';
 import {
   buildTemplateRestartParams,
@@ -99,6 +100,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     servicePassword,
     setServicePassword,
     forgetServicePassword,
+    rememberServicePassword,
     hydrateFromUrlFinished,
     hydrationFailed,
     buildSelectionQuery,
@@ -655,6 +657,11 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
   // The service is already running, so a failed or cancelled navigation is not a launch error.
   const openLaunchedService = useCallback(
     async (serviceId: string) => {
+      storeLaunchedServicePassword(
+        serviceId,
+        flowType === InferenceFlowType.Template ? templateEnvValues[SERVICE_PASSWORD_ENV] : servicePassword,
+        rememberServicePassword
+      );
       await router
         .push({
           pathname: `/inference/instances/${encodeURIComponent(serviceId)}`,
@@ -663,7 +670,15 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
         .catch(() => false);
       forgetServicePassword();
     },
-    [router, buildManageQuery, forgetServicePassword]
+    [
+      router,
+      buildManageQuery,
+      forgetServicePassword,
+      flowType,
+      templateEnvValues,
+      servicePassword,
+      rememberServicePassword,
+    ]
   );
 
   // Prolong: extend the running service's lifetime by jobDurationSeconds (the extra time picked in

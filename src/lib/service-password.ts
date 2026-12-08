@@ -8,6 +8,8 @@ export const isValidServicePassword = (value: string) =>
 
 export const SERVICE_PASSWORD_RULE = `${SERVICE_PASSWORD_ENV} must be 1-${MAX_PASSWORD_BYTES} characters with no spaces.`;
 
+export const SERVICE_PASSWORD_OWN_HINT = `Generated at random. You can type your own instead: 1-${MAX_PASSWORD_BYTES} characters, no spaces.`;
+
 const PASSWORD_LENGTH = 24;
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 // Bytes at or above this are discarded to avoid modulo bias.

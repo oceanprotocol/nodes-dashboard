@@ -1016,7 +1016,7 @@ const ManageServicePage: React.FC = () => {
       });
       return;
     }
-    // The dashboard does not keep the password: Edit starts from a new one (config fills it in).
+    // Config fills in the password kept in this tab, else a new one.
     setServicePassword('');
     posthog.capture('inference_service_edit_clicked', {
       serviceId: id,
@@ -1461,6 +1461,7 @@ const ManageServicePage: React.FC = () => {
                       canEdit={canEdit}
                       help={serviceSignInHelp(template.id, template.service)}
                       onEdit={onEdit}
+                      serviceId={id}
                     />
                   )}
                 </div>
@@ -1508,6 +1509,7 @@ const ManageServicePage: React.FC = () => {
                     canEdit={canEdit}
                     help={serviceSignInHelp(job?.dockerCmd ? detectEngine(job.dockerCmd) : 'vllm')}
                     onEdit={onEdit}
+                    serviceId={id}
                   />
                 </div>
                 <div className={styles.quickTestHead}>
