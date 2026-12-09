@@ -23,7 +23,7 @@ type RunNodeContextType = {
 const RunNodeContext = createContext<RunNodeContextType | undefined>(undefined);
 
 export const RunNodeProvider = ({ children }: { children: ReactNode }) => {
-  const { fetchConfig: p2pFetchConfig, isReady: isP2PReady, pushConfig: p2pPushConfig, sendCommand } = useP2P();
+  const { fetchConfig: p2pFetchConfig, getNodeStatus, isReady: isP2PReady, pushConfig: p2pPushConfig } = useP2P();
 
   const { account, signMessage, user } = useOceanAccount();
 
@@ -43,8 +43,8 @@ export const RunNodeProvider = ({ children }: { children: ReactNode }) => {
   const connectToNode = useCallback(
     async (peerId: string) => {
       try {
-        const response = await sendCommand(peerId, { command: 'status' });
-        if (await isNodeAdmin(response?.allowedAdmins, account?.address)) {
+        const status = await getNodeStatus(peerId);
+        if (await isNodeAdmin(status?.allowedAdmins, account?.address)) {
           setPeerId(peerId);
         } else {
           toast.error('You are not allowed to configure this node');
@@ -53,7 +53,7 @@ export const RunNodeProvider = ({ children }: { children: ReactNode }) => {
         toast.error('Failed to connect to node');
       }
     },
-    [account?.address, sendCommand]
+    [account?.address, getNodeStatus]
   );
 
   const fetchConfig = useCallback(async () => {
@@ -64,7 +64,6 @@ export const RunNodeProvider = ({ children }: { children: ReactNode }) => {
     try {
       const config = await p2pFetchConfig({
         consumerAddress: account.address,
-        expiryTimestamp: Date.now() + 5 * 60 * 1000, // 5 minutes expiry
         nodeUri: peerId,
         signMessage,
       });
@@ -92,7 +91,6 @@ export const RunNodeProvider = ({ children }: { children: ReactNode }) => {
         await p2pPushConfig({
           config,
           consumerAddress: account.address,
-          expiryTimestamp: Date.now() + 5 * 60 * 1000, // 5 minutes expiry
           nodeUri: peerId,
           signMessage,
         });

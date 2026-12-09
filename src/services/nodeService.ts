@@ -1,18 +1,15 @@
 import { AUTH_TOKEN_VALIDITY_MS } from '@/constants/auth-token';
+import { CHAIN_ID } from '@/constants/chains';
 import { HTTP_NODE_URLS } from '@/constants/default-node';
 import { NodeUri } from '@/contexts/P2PContext';
 import { NODE_URL } from '@/lib/constants';
 import { directNodeCommandJson, NodeCommandError } from '@/lib/direct-node-command';
-import { signNodeCommandMessage } from '@/lib/sign-message';
 import { SignMessageFn } from '@/lib/use-ocean-account';
 import { withTimeout } from '@/lib/with-timeout';
 import { Multiaddr, multiaddr } from '@multiformats/multiaddr';
 import {
-  generateClientChallenge,
-  prepareAuthTokenRequest,
-  PROTOCOL_COMMANDS,
+  decodeJwt,
   ProviderInstance,
-  resolveVerifiedIssuer,
   type ComputeAlgorithm,
   type ComputeAsset,
   type ComputeJob,
@@ -36,6 +33,7 @@ import {
   type ServiceRestartParams,
   type ServiceStartParams,
   type ServiceTemplatePublic,
+  type SignatureFunction,
   type SignerOrAuthTokenOrSignature,
 } from '@oceanprotocol/lib';
 
@@ -66,18 +64,6 @@ export function normalizeNodeUri(input: NodeUri): OceanNode {
     return { nodeId: peerId, multiaddress: input.map((a) => multiaddr(a)) } as NodeP2P;
   }
   return input;
-}
-
-// ocean.js fetchConfig is P2P-only, even for a url; the payload's `command` overrides FETCH_CONFIG.
-export async function sendNodeCommand(
-  nodeUri: NodeUri,
-  { command, ...body }: { command: string } & Record<string, unknown>
-): Promise<any> {
-  const peerId = peerIdOf(nodeUri);
-  if (peerId && HTTP_NODE_URLS[peerId]) {
-    return directNodeCommandJson({ body, command, gatewayUrl: HTTP_NODE_URLS[peerId], label: command, peerId });
-  }
-  return ProviderInstance.fetchConfig(normalizeNodeUri(nodeUri), { command, ...body });
 }
 
 export async function initializeP2P(bootstrapNodes: string[]): Promise<void> {
@@ -261,42 +247,13 @@ export function isNodeRateLimited(error: unknown): boolean {
   return error.status === 429 || (error.status === 403 && /rate limit/i.test(error.message));
 }
 
-export async function getNonce(nodeUri: NodeUri, consumerAddress: string): Promise<number> {
-  return ProviderInstance.getNonce(normalizeNodeUri(nodeUri), consumerAddress);
+// Works for both account types: the SCA signMessage signs raw (ERC-1271), the EOA one keccak-pre-hashes.
+function toCredential(address: string, signMessage: SignMessageFn): SignatureFunction {
+  return { address, signMessage };
 }
 
-async function getVerifiedNodeStatus(nodeUri: NodeUri): Promise<{ issuerPeerId: string; status: NodeStatus }> {
-  const clientChallenge = generateClientChallenge();
-  const status: NodeStatus = await sendNodeCommand(nodeUri, { command: PROTOCOL_COMMANDS.STATUS, clientChallenge });
-  return { issuerPeerId: await resolveVerifiedIssuer(status, clientChallenge), status };
-}
-
-async function signNodeCommand({
-  command,
-  consumerAddress,
-  issuerPeerId,
-  nodeUri,
-  signMessage,
-}: {
-  command: string;
-  consumerAddress: string;
-  issuerPeerId?: string;
-  nodeUri: NodeUri;
-  signMessage: SignMessageFn;
-}): Promise<{ incrementedNonce: number; signature: string }> {
-  const incrementedNonce = (await getNonce(nodeUri, consumerAddress)) + 1;
-  const peerId = issuerPeerId ?? (await ProviderInstance.getNodeStatus(normalizeNodeUri(nodeUri)))?.id;
-  if (!peerId) {
-    throw new Error(`Could not resolve node peerId to sign ${command}.`);
-  }
-  const signature = await signNodeCommandMessage({
-    command,
-    consumerAddress,
-    incrementedNonce,
-    issuerPeerId: peerId,
-    signMessage,
-  });
-  return { incrementedNonce, signature };
+export async function getNodeStatus(nodeUri: NodeUri): Promise<NodeStatus> {
+  return ProviderInstance.getNodeStatus(normalizeNodeUri(nodeUri));
 }
 
 export async function getComputeStatus(nodeUri: NodeUri, authToken: string, jobId: string) {
@@ -347,30 +304,22 @@ export async function createAuthToken({
   // Epoch-ms expiry. Defaults to AUTH_TOKEN_VALIDITY_MS from now; must stay within the node's maxTokenLifetime.
   validUntil?: number;
 }): Promise<{ token: string; validUntil: number }> {
-  // Mirrors ocean.js generateAuthToken, which needs an ethers Signer the smart-account path cannot provide.
   const expiry = validUntil ?? Date.now() + AUTH_TOKEN_VALIDITY_MS;
-  const nonce = ((await getNonce(nodeUri, consumerAddress)) + 1).toString();
-  const { issuerPeerId: verifiedIssuer, status } = await getVerifiedNodeStatus(nodeUri);
-  if (issuerPeerId && issuerPeerId !== verifiedIssuer) {
-    throw new Error('The verified node peerId does not match the targeted node; refusing to sign a token.');
+  const token = await ProviderInstance.generateAuthToken(
+    toCredential(consumerAddress, signMessage),
+    normalizeNodeUri(nodeUri),
+    {
+      chainId: CHAIN_ID,
+      validUntil: expiry,
+    }
+  );
+  if (!token) {
+    throw new Error('The node did not return an auth token');
   }
-  const { body, message } = prepareAuthTokenRequest({
-    consumerAddress,
-    nonce,
-    issuerPeerId: verifiedIssuer,
-    options: { validUntil: expiry },
-    maxTokenLifetime: status?.authTokenPolicy?.maxTokenLifetime,
-  });
-  const signature = await signMessage(message);
-  const response = await sendNodeCommand(nodeUri, {
-    command: PROTOCOL_COMMANDS.CREATE_AUTH_TOKEN,
-    ...body,
-    signature,
-  });
-  if (!response?.token) {
-    throw new Error(response?.error ?? 'The node did not return an auth token');
+  if (issuerPeerId && decodeJwt(token)?.issuerPeerId !== issuerPeerId) {
+    throw new Error('The token was issued by a different node than the one targeted.');
   }
-  return { token: response.token, validUntil: expiry };
+  return { token, validUntil: expiry };
 }
 
 export async function revokeAuthToken({
@@ -384,22 +333,13 @@ export async function revokeAuthToken({
   signMessage: SignMessageFn;
   token: string;
 }): Promise<{ success: boolean }> {
-  // Mirrors ocean.js invalidateAuthToken, which needs an ethers Signer the smart-account path cannot provide.
-  const { issuerPeerId } = await getVerifiedNodeStatus(nodeUri);
-  const { incrementedNonce, signature } = await signNodeCommand({
-    command: PROTOCOL_COMMANDS.INVALIDATE_AUTH_TOKEN,
-    consumerAddress,
-    issuerPeerId,
-    nodeUri,
-    signMessage,
-  });
-  return sendNodeCommand(nodeUri, {
-    command: PROTOCOL_COMMANDS.INVALIDATE_AUTH_TOKEN,
-    address: consumerAddress,
-    nonce: incrementedNonce.toString(),
-    signature,
+  return ProviderInstance.invalidateAuthToken(
+    toCredential(consumerAddress, signMessage),
     token,
-  });
+    normalizeNodeUri(nodeUri),
+    undefined,
+    CHAIN_ID
+  );
 }
 
 export async function initializeCompute(
@@ -939,7 +879,7 @@ export async function serviceStop(
   return ProviderInstance.serviceStop(normalizeNodeUri(nodeUri), signerOrAuthToken, serviceId);
 }
 
-// --- Admin commands (keep fetchConfig/pushConfig -- custom signing with expiry) ---
+// --- Admin commands ---
 
 export async function getNodeLogs({
   consumerAddress,
@@ -952,15 +892,9 @@ export async function getNodeLogs({
   params: NodeLogsParams;
   signMessage: SignMessageFn;
 }) {
-  const { incrementedNonce, signature } = await signNodeCommand({
-    command: PROTOCOL_COMMANDS.GET_LOGS,
-    consumerAddress,
-    nodeUri,
-    signMessage,
-  });
   return ProviderInstance.downloadNodeLogs(
     normalizeNodeUri(nodeUri),
-    { consumerAddress, nonce: incrementedNonce.toString(), signature },
+    toCredential(consumerAddress, signMessage),
     params.startTime ?? '',
     params.endTime ?? '',
     params.maxLogs,
@@ -972,57 +906,28 @@ export async function getNodeLogs({
 
 export async function fetchNodeConfig({
   consumerAddress,
-  expiryTimestamp,
   nodeUri,
   signMessage,
 }: {
   consumerAddress: string;
-  expiryTimestamp: number;
   nodeUri: NodeUri;
   signMessage: SignMessageFn;
 }) {
-  const { incrementedNonce, signature } = await signNodeCommand({
-    command: PROTOCOL_COMMANDS.FETCH_CONFIG,
-    consumerAddress,
-    nodeUri,
-    signMessage,
-  });
-  return sendNodeCommand(nodeUri, {
-    command: PROTOCOL_COMMANDS.FETCH_CONFIG,
-    address: consumerAddress,
-    expiryTimestamp,
-    nonce: incrementedNonce,
-    signature,
-  });
+  return ProviderInstance.getNodeConfig(normalizeNodeUri(nodeUri), toCredential(consumerAddress, signMessage));
 }
 
 export async function pushNodeConfig({
   config,
   consumerAddress,
-  expiryTimestamp,
   nodeUri,
   signMessage,
 }: {
   consumerAddress: string;
   config: Record<string, any>;
-  expiryTimestamp: number;
   nodeUri: NodeUri;
   signMessage: SignMessageFn;
 }) {
-  const { incrementedNonce, signature } = await signNodeCommand({
-    command: PROTOCOL_COMMANDS.PUSH_CONFIG,
-    consumerAddress,
-    nodeUri,
-    signMessage,
-  });
-  return sendNodeCommand(nodeUri, {
-    command: PROTOCOL_COMMANDS.PUSH_CONFIG,
-    address: consumerAddress,
-    config,
-    expiryTimestamp,
-    nonce: incrementedNonce,
-    signature,
-  });
+  return ProviderInstance.setNodeConfig(normalizeNodeUri(nodeUri), toCredential(consumerAddress, signMessage), config);
 }
 
 /**
@@ -1046,24 +951,13 @@ export async function collectNodeFees({
   signMessage: SignMessageFn;
   tokenAddress: string;
 }): Promise<{ tx: string; message: string }> {
-  const { incrementedNonce, signature } = await signNodeCommand({
-    command: PROTOCOL_COMMANDS.COLLECT_FEES,
-    consumerAddress,
-    nodeUri,
-    signMessage,
-  });
-  const response = await sendNodeCommand(nodeUri, {
-    command: PROTOCOL_COMMANDS.COLLECT_FEES,
-    address: consumerAddress,
-    chainId,
-    destinationAddress,
-    nonce: incrementedNonce.toString(),
-    signature,
-    tokenAddress,
-    tokenAmount: amount,
-  });
+  const response = await ProviderInstance.collectFees(
+    normalizeNodeUri(nodeUri),
+    toCredential(consumerAddress, signMessage),
+    { chainId, destinationAddress, tokenAddress, tokenAmount: amount }
+  );
   if (!response?.tx) {
-    throw new Error(response?.error ?? 'Withdraw failed');
+    throw new Error('Withdraw failed');
   }
   return response;
 }
