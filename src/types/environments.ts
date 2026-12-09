@@ -1,3 +1,5 @@
+import type { ComputeEnvironmentServiceOnDemand } from '@oceanprotocol/lib';
+
 export type ComputeResourceType = 'cpu' | 'ram' | 'disk' | 'gpu';
 export type ComputeResourceId = 'cpu' | 'ram' | 'disk' | string;
 
@@ -56,6 +58,7 @@ export type EnvironmentAccess = {
 };
 
 export type ComputeEnvironment = {
+  serviceOnDemand?: ComputeEnvironmentServiceOnDemand;
   access?: EnvironmentAccess;
   consumerAddress: string;
   description?: string;
@@ -65,11 +68,11 @@ export type ComputeEnvironment = {
     /** `computeJobs` gates one-shot compute jobs (COMPUTE_START / FREE_COMPUTE_START). Node-side
      *  default is true; only an explicit `false` disables it. Read it through `supportsComputeJobs()`
      *  in `@/utils/env-resources`, never directly — the default-true semantics are easy to invert. */
-    computeJobs?: boolean
+    computeJobs?: boolean;
     /** `services` gates service-on-demand (long-lived containers, e.g. vLLM inference) */
-    services?: boolean
+    services?: boolean;
     /** `secureTls` means the node serves service ports over https (serviceStart/serviceRestart `secureTls`) */
-    secureTls?: boolean
+    secureTls?: boolean;
   };
   fees?: ComputeEnvFeesStructure;
   free?: {
@@ -140,7 +143,7 @@ export type EnvNodeInfo = {
     totalScore: number;
   };
   multiaddrs?: string[];
-  verified?: boolean
+  verified?: boolean;
 };
 
 export type MultiaddrsOrPeerId = string[] | string | null;

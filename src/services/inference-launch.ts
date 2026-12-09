@@ -21,6 +21,13 @@ import {
   validatePlanFor,
 } from '@/utils/env-resources';
 import { formatTokenAmount } from '@/utils/formatters';
+import {
+  assertHostPorts,
+  buildPortsRequest,
+  getHostPortRange,
+  HostPortInputs,
+  selectHostPortInputs,
+} from '@/utils/host-ports';
 import { ComputeResourceRequest, grantableAmount, ServiceRestartParams, ServiceStartParams } from '@oceanprotocol/lib';
 
 /**
@@ -822,6 +829,7 @@ export function buildInferenceRestartSpec({
  * request. `userData` is plaintext here — ocean.js encrypts it.
  */
 export function buildInferenceStartParams({
+  hostPortInputs = {},
   model,
   params,
   selectedEnv,
@@ -834,6 +842,7 @@ export function buildInferenceStartParams({
   gpuPlan,
   secureTls,
 }: {
+  hostPortInputs?: HostPortInputs;
   model: HuggingFaceModel;
   params: ModelParameters;
   selectedEnv: SelectedInferenceEnv;
@@ -863,6 +872,7 @@ export function buildInferenceStartParams({
 }): ServiceStartParams {
   const envResources = selectedEnv.environment.resources ?? [];
   const runtime = engineRuntime(params);
+  assertHostPorts(selectHostPortInputs([runtime.port], hostPortInputs), getHostPortRange(selectedEnv.environment));
 
   // Same freshly-read env the GPU ids are resolved from — so shared-resource contention is caught
   // here too, before the caller runs the escrow deposit tx.
@@ -886,7 +896,7 @@ export function buildInferenceStartParams({
     environment: selectedEnv.environment.id,
     image: runtime.image,
     tag: runtime.tag,
-    exposedPorts: [runtime.port],
+    ports: buildPortsRequest([runtime.port], hostPortInputs),
     dockerCmd: buildEngineCommand(model, params),
     ...gateEntrypoint(params.engine),
     userData: buildUserData(hfToken, params.engine, servicePassword),

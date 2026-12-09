@@ -57,6 +57,7 @@ import { getModelDownload, getServiceReadiness, getServiceStartup, isServiceRead
 import { includedRepoId, isBundle, isCurated } from '@/types/templates';
 import { gpuFeesOf, GpuPlan, gpuPriceOf } from '@/utils/env-resources';
 import { formatDuration, formatHMS } from '@/utils/formatters';
+import { currentHostPorts, HostPortInputs, isHostPortError, serializeHostPortsParam } from '@/utils/host-ports';
 import { resourceDescriptionsById } from '@/utils/resources';
 import { serviceDurationBounds } from '@/utils/service-duration';
 import BoltOutlinedIcon from '@mui/icons-material/BoltOutlined';
@@ -245,6 +246,7 @@ const ManageServicePage: React.FC = () => {
     hydrationFailed,
     buildSelectionQuery,
     setServicePassword,
+    resetHostPortsSeeded,
   } = useInferenceContext();
   const { account, ocean } = useOceanAccount();
   const { getServiceStatus, serviceRestart } = useP2P();
@@ -764,6 +766,10 @@ const ManageServicePage: React.FC = () => {
     ? getServiceStatusView(job.status, job.statusText, getServiceStartup(job))
     : { kind: 'pending' as const, label: jobLoading ? 'Loading…' : 'Unknown' };
   const isRunning = job?.status === ServiceStatusNumber.Running;
+  // Some node versions put startup allocation failures in `reason` rather than statusText.
+  const portFailureReason = [job?.statusText, (job as typeof job & { reason?: string })?.reason].find(
+    (reason) => reason && isHostPortError(reason)
+  );
   const jobServiceIdForLock = job?.serviceId;
   // The node refuses serviceRestart once the paid window is up — rejecting both the Expired status AND
   // any job past expiresAt (the expiry cron flips status asynchronously, so a service can be past
@@ -986,6 +992,10 @@ const ManageServicePage: React.FC = () => {
             : 'This service can no longer be extended.';
   const baseUrl = serviceBaseUrl(job);
   const docsUrl = serviceDocsUrl(job, baseUrl);
+
+  // The service's current host port per container port, read off its live endpoints — carried to the
+  // Edit flow so it can prefill the host-port inputs and tell a real change from a no-op.
+  const currentPorts = useMemo<HostPortInputs>(() => currentHostPorts(job?.endpoints ?? []), [job?.endpoints]);
   // A curated model answers only to its served name, which is known only from its launch flags.
   const primaryModelName = isCuratedService
     ? (curatedModels[0]?.params?.servedModelName ?? '<model id from GET /v1/models>')
@@ -1000,6 +1010,12 @@ const ManageServicePage: React.FC = () => {
     if (!canEdit) {
       return;
     }
+    // The service's current host ports, so the Edit steps can prefill the host-port inputs and tell a
+    // real change from a no-op (the node echoes ports only via the live endpoints the manage page holds).
+    const hostPortsParam = serializeHostPortsParam(currentPorts);
+    // A new Edit session: re-seed the host-port inputs from these current ports, even when the provider
+    // still remembers seeding this same scope on an earlier visit (e.g. before a restart moved a port).
+    resetHostPortsSeeded();
     // A template service re-enters the template flow at the config (reconfigure) step; a model service
     // re-enters the model picker. buildSelectionQuery already carries the template/model selection.
     if (template) {
@@ -1012,7 +1028,12 @@ const ManageServicePage: React.FC = () => {
       });
       router.push({
         pathname: `${detailsPath(INFERENCE_PATHS.services, template.id)}/config`,
-        query: { ...buildSelectionQuery(selectionOverrides), edit: '1', serviceId: id },
+        query: {
+          ...buildSelectionQuery(selectionOverrides),
+          edit: '1',
+          serviceId: id,
+          ...(hostPortsParam ? { hostPorts: hostPortsParam } : {}),
+        },
       });
       return;
     }
@@ -1036,6 +1057,7 @@ const ManageServicePage: React.FC = () => {
         edit: '1',
         serviceId: id,
         ...(declaredAppType ? { appType: declaredAppType } : {}),
+        ...(hostPortsParam ? { hostPorts: hostPortsParam } : {}),
       },
     });
   };
@@ -1143,6 +1165,14 @@ const ManageServicePage: React.FC = () => {
       ) : (
         <div className="pageContentWrapper">
           {/* Header */}
+          {job?.status === ServiceStatusNumber.Error && portFailureReason && (
+            <div role="alert" className="textAccent1">
+              {/* The service failed to start on its ports, so the node cancelled the lock — the user
+                  was not charged for the service (a deposit, if one was made, is their own reclaimable
+                  escrow balance, not a charge). "No charge was made" would misread as "no tx happened". */}
+              {portFailureReason} You were not charged for the service.
+            </div>
+          )}
           <Card direction="column" padding="md" radius="lg" shadow="black" spacing="lg" variant="glass-shaded">
             <div className={styles.header}>
               <div className={styles.headerTitle}>

@@ -13,6 +13,13 @@ import { buildServiceMetadata, resolveServiceAppType } from '@/services/service-
 import { InferenceFlowType } from '@/types/inference';
 import { AppTemplate, TemplateWorkflow } from '@/types/templates';
 import { GpuPlan, gpuRequirementOf, planGpuCount } from '@/utils/env-resources';
+import {
+  assertHostPorts,
+  buildPortsRequest,
+  getHostPortRange,
+  HostPortInputs,
+  selectHostPortInputs,
+} from '@/utils/host-ports';
 import { ComputeResourceRequest, ServiceRestartParams, ServiceStartParams } from '@oceanprotocol/lib';
 
 /** Whole CPU/RAM/disk allocation for the service (from useInferenceAllocation). */
@@ -46,7 +53,7 @@ export function templateNeedsBucketPicker(template: AppTemplate | null | undefin
 
 /** Keep result storage visible before payment, including templates without configurable env vars. */
 export function templateNeedsConfigStep(template: AppTemplate | null | undefined): boolean {
-  return templateNeedsBucketPicker(template);
+  return templateNeedsBucketPicker(template) || !!template?.exposedPorts.length;
 }
 
 const COMFY_WORKFLOW_ID_KEY = 'COMFY_WORKFLOW_ID';
@@ -144,6 +151,7 @@ function templateMetadata(template: AppTemplate, envValues: Record<string, strin
  * cpu/ram/disk/gpu request comes from the resolved allocation + gpu selection (same as inference).
  */
 export async function buildTemplateStartParams({
+  hostPortInputs = {},
   template,
   selectedEnv,
   gpuSelection,
@@ -154,6 +162,7 @@ export async function buildTemplateStartParams({
   gpuPlan,
   secureTls,
 }: {
+  hostPortInputs?: HostPortInputs;
   template: AppTemplate;
   selectedEnv: SelectedInferenceEnv;
   /** Resolved per-type GPU units to request — pass the allocation hook's selectedByKey. */
@@ -170,6 +179,10 @@ export async function buildTemplateStartParams({
   bucketId?: string;
   secureTls: boolean;
 }): Promise<ServiceStartParams> {
+  assertHostPorts(
+    selectHostPortInputs(template.exposedPorts, hostPortInputs),
+    getHostPortRange(selectedEnv.environment)
+  );
   const envResources = selectedEnv.environment.resources ?? [];
 
   // Exactly one image reference: tag or checksum (dockerfile builds are gated node-side and not offered here).
@@ -202,7 +215,7 @@ export async function buildTemplateStartParams({
     environment: selectedEnv.environment.id,
     image: template.image,
     ...imageRef,
-    exposedPorts: template.exposedPorts,
+    ...(template.exposedPorts.length ? { ports: buildPortsRequest(template.exposedPorts, hostPortInputs) } : {}),
     ...(template.command && template.command.length > 0 ? { dockerCmd: template.command } : {}),
     ...(template.entrypoint && template.entrypoint.length > 0 ? { dockerEntrypoint: template.entrypoint } : {}),
     userData,
