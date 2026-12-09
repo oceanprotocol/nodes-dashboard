@@ -8,10 +8,18 @@ import {
   buildGpuRequests,
   resourceId,
 } from '@/services/inference-launch';
+import { withSecureTls } from '@/services/secure-tls';
 import { buildServiceMetadata, resolveServiceAppType } from '@/services/service-metadata';
 import { InferenceFlowType } from '@/types/inference';
 import { AppTemplate, TemplateWorkflow } from '@/types/templates';
 import { GpuPlan, gpuRequirementOf, planGpuCount } from '@/utils/env-resources';
+import {
+  assertHostPorts,
+  buildPortsRequest,
+  getHostPortRange,
+  HostPortInputs,
+  selectHostPortInputs,
+} from '@/utils/host-ports';
 import { ComputeResourceRequest, ServiceRestartParams, ServiceStartParams } from '@oceanprotocol/lib';
 
 /** Whole CPU/RAM/disk allocation for the service (from useInferenceAllocation). */
@@ -45,7 +53,7 @@ export function templateNeedsBucketPicker(template: AppTemplate | null | undefin
 
 /** Keep result storage visible before payment, including templates without configurable env vars. */
 export function templateNeedsConfigStep(template: AppTemplate | null | undefined): boolean {
-  return templateNeedsBucketPicker(template);
+  return templateNeedsBucketPicker(template) || !!template?.exposedPorts.length;
 }
 
 const COMFY_WORKFLOW_ID_KEY = 'COMFY_WORKFLOW_ID';
@@ -158,6 +166,7 @@ export function templateContainerSpec(template: AppTemplate) {
  * cpu/ram/disk/gpu request comes from the resolved allocation + gpu selection (same as inference).
  */
 export async function buildTemplateStartParams({
+  hostPortInputs = {},
   template,
   selectedEnv,
   gpuSelection,
@@ -166,7 +175,9 @@ export async function buildTemplateStartParams({
   envValues,
   bucketId,
   gpuPlan,
+  secureTls,
 }: {
+  hostPortInputs?: HostPortInputs;
   template: AppTemplate;
   selectedEnv: SelectedInferenceEnv;
   /** Resolved per-type GPU units to request — pass the allocation hook's selectedByKey. */
@@ -181,7 +192,12 @@ export async function buildTemplateStartParams({
   envValues: Record<string, string>;
   /** Optional result bucket id to mount at /data/outputs — picked on the config step. */
   bucketId?: string;
+  secureTls: boolean;
 }): Promise<ServiceStartParams> {
+  assertHostPorts(
+    selectHostPortInputs(template.exposedPorts, hostPortInputs),
+    getHostPortRange(selectedEnv.environment)
+  );
   const envResources = selectedEnv.environment.resources ?? [];
 
   // Same freshly-read env the GPU ids are resolved from — so shared-resource contention is caught
@@ -207,10 +223,10 @@ export async function buildTemplateStartParams({
   const userData = await withWorkflowUserData(buildTemplateUserData(template, envValues), template.workflows);
   const metadata = templateMetadata(template, envValues);
 
-  return {
+  const spec = {
     environment: selectedEnv.environment.id,
     ...templateContainerSpec(template),
-    exposedPorts: template.exposedPorts,
+    ...(template.exposedPorts.length ? { ports: buildPortsRequest(template.exposedPorts, hostPortInputs) } : {}),
     userData,
     ...(metadata ? { metadata } : {}),
     resources,
@@ -218,6 +234,7 @@ export async function buildTemplateStartParams({
     payment: { chainId: CHAIN_ID, token: USDC.address },
     ...(bucketId ? { outputBucketId: bucketId } : {}),
   };
+  return withSecureTls(spec, template.secureTls ?? [], secureTls);
 }
 
 /**
@@ -231,17 +248,19 @@ export async function buildTemplateStartParams({
  */
 export async function buildTemplateRestartParams(
   template: AppTemplate,
-  envValues: Record<string, string>
+  envValues: Record<string, string>,
+  secureTls: boolean
 ): Promise<ServiceRestartParams> {
   const userData = await withWorkflowUserData(buildTemplateUserData(template, envValues), template.workflows);
   // Re-stamped, not reused: an Edit can relaunch onto a DIFFERENT template, and an omitted `metadata`
   // would leave the service labelled with the app it used to run.
   const metadata = templateMetadata(template, envValues);
-  return {
+  const spec = {
     ...templateContainerSpec(template),
     userData,
     ...(metadata ? { metadata } : {}),
   };
+  return withSecureTls(spec, template.secureTls ?? [], secureTls);
 }
 
 /**
@@ -283,13 +302,18 @@ export function templatePrimaryPort(template: AppTemplate): number | undefined {
 /** The per-launch switch for a ComfyUI template's MCP endpoint (see templateMcpEnabled). */
 export const MCP_ENABLE_ENV_KEY = 'OCEAN_MCP_ENABLE';
 
+/** The plain ComfyUI service template, parent of the ComfyUI bundles. */
+const COMFYUI_SERVICE_ID = 'comfyui';
+
 /**
- * The port serving the template's MCP endpoint: a ComfyUI bundle's second exposed port, where the
- * shared comfy-mcp include listens (the include requires that slot). Undefined for everything else —
- * other apps' second port is something else entirely (landing-studio's preview server).
+ * The port serving the template's MCP endpoint: the second exposed port of a ComfyUI bundle or of the
+ * plain ComfyUI service, where the shared comfy-mcp include listens (the include requires that slot).
+ * An older ComfyUI service with one port has none. Undefined for everything else — other apps' second
+ * port is something else entirely (landing-studio's preview server).
  */
 export function templateMcpPort(template: AppTemplate): number | undefined {
-  return template.service === 'comfyui' ? template.exposedPorts?.[1] : undefined;
+  const comfy = template.service === COMFYUI_SERVICE_ID || template.id === COMFYUI_SERVICE_ID;
+  return comfy ? template.exposedPorts?.[1] : undefined;
 }
 
 /**

@@ -1,3 +1,4 @@
+import { AUTH_TOKEN_VALIDITY_MS } from '@/constants/auth-token';
 import { HTTP_NODE_URLS } from '@/constants/default-node';
 import { NodeUri } from '@/contexts/P2PContext';
 import { NODE_URL } from '@/lib/constants';
@@ -7,8 +8,11 @@ import { SignMessageFn } from '@/lib/use-ocean-account';
 import { withTimeout } from '@/lib/with-timeout';
 import { Multiaddr, multiaddr } from '@multiformats/multiaddr';
 import {
+  generateClientChallenge,
+  prepareAuthTokenRequest,
   PROTOCOL_COMMANDS,
   ProviderInstance,
+  resolveVerifiedIssuer,
   type ComputeAlgorithm,
   type ComputeAsset,
   type ComputeJob,
@@ -261,6 +265,40 @@ export async function getNonce(nodeUri: NodeUri, consumerAddress: string): Promi
   return ProviderInstance.getNonce(normalizeNodeUri(nodeUri), consumerAddress);
 }
 
+async function getVerifiedNodeStatus(nodeUri: NodeUri): Promise<{ issuerPeerId: string; status: NodeStatus }> {
+  const clientChallenge = generateClientChallenge();
+  const status: NodeStatus = await sendNodeCommand(nodeUri, { command: PROTOCOL_COMMANDS.STATUS, clientChallenge });
+  return { issuerPeerId: await resolveVerifiedIssuer(status, clientChallenge), status };
+}
+
+async function signNodeCommand({
+  command,
+  consumerAddress,
+  issuerPeerId,
+  nodeUri,
+  signMessage,
+}: {
+  command: string;
+  consumerAddress: string;
+  issuerPeerId?: string;
+  nodeUri: NodeUri;
+  signMessage: SignMessageFn;
+}): Promise<{ incrementedNonce: number; signature: string }> {
+  const incrementedNonce = (await getNonce(nodeUri, consumerAddress)) + 1;
+  const peerId = issuerPeerId ?? (await ProviderInstance.getNodeStatus(normalizeNodeUri(nodeUri)))?.id;
+  if (!peerId) {
+    throw new Error(`Could not resolve node peerId to sign ${command}.`);
+  }
+  const signature = await signNodeCommandMessage({
+    command,
+    consumerAddress,
+    incrementedNonce,
+    issuerPeerId: peerId,
+    signMessage,
+  });
+  return { incrementedNonce, signature };
+}
+
 export async function getComputeStatus(nodeUri: NodeUri, authToken: string, jobId: string) {
   return ProviderInstance.computeStatus(normalizeNodeUri(nodeUri), authToken, jobId);
 }
@@ -302,43 +340,37 @@ export async function createAuthToken({
   validUntil,
 }: {
   consumerAddress: string;
-  // The target node's own peerId. Required by ocean-node (next-4) to validate
-  // the CREATE_AUTH_TOKEN signature (`address + nonce + command + issuerPeerId`).
-  // Pass it when the caller already has it (avoids a round-trip); otherwise it's
-  // resolved from the node STATUS here.
+  // Expected peerId of the target node. When set, minting is refused if the node proves a different identity.
   issuerPeerId?: string;
   nodeUri: NodeUri;
   signMessage: SignMessageFn;
-  // Epoch-ms instant the token expires. Omitted (or undefined) means the node stores it with no
-  // expiry — valid forever until explicitly invalidated (a deliberate choice for the user-facing
-  // token generator). Callers that cache tokens should pass a bounded value (see node-tokens context).
+  // Epoch-ms expiry. Defaults to AUTH_TOKEN_VALIDITY_MS from now; must stay within the node's maxTokenLifetime.
   validUntil?: number;
-}): Promise<{ token: string; validUntil?: number }> {
-  const resolvedNode = normalizeNodeUri(nodeUri);
-  const peerId = issuerPeerId ?? (await ProviderInstance.getNodeStatus(resolvedNode))?.id;
-  if (!peerId) {
-    throw new Error('Could not resolve node peerId for auth token signature.');
+}): Promise<{ token: string; validUntil: number }> {
+  // Mirrors ocean.js generateAuthToken, which needs an ethers Signer the smart-account path cannot provide.
+  const expiry = validUntil ?? Date.now() + AUTH_TOKEN_VALIDITY_MS;
+  const nonce = ((await getNonce(nodeUri, consumerAddress)) + 1).toString();
+  const { issuerPeerId: verifiedIssuer, status } = await getVerifiedNodeStatus(nodeUri);
+  if (issuerPeerId && issuerPeerId !== verifiedIssuer) {
+    throw new Error('The verified node peerId does not match the targeted node; refusing to sign a token.');
   }
-  const incrementedNonce = (await getNonce(nodeUri, consumerAddress)) + 1;
-  const signature = await signNodeCommandMessage({
-    command: PROTOCOL_COMMANDS.CREATE_AUTH_TOKEN,
+  const { body, message } = prepareAuthTokenRequest({
     consumerAddress,
-    incrementedNonce,
-    issuerPeerId: peerId,
-    signMessage,
+    nonce,
+    issuerPeerId: verifiedIssuer,
+    options: { validUntil: expiry },
+    maxTokenLifetime: status?.authTokenPolicy?.maxTokenLifetime,
   });
-  // ocean.js generateSignedAuthToken is P2P-only.
+  const signature = await signMessage(message);
   const response = await sendNodeCommand(nodeUri, {
     command: PROTOCOL_COMMANDS.CREATE_AUTH_TOKEN,
-    address: consumerAddress,
-    nonce: incrementedNonce.toString(),
+    ...body,
     signature,
-    validUntil,
   });
   if (!response?.token) {
     throw new Error(response?.error ?? 'The node did not return an auth token');
   }
-  return { token: response.token, validUntil };
+  return { token: response.token, validUntil: expiry };
 }
 
 export async function revokeAuthToken({
@@ -352,24 +384,22 @@ export async function revokeAuthToken({
   signMessage: SignMessageFn;
   token: string;
 }): Promise<{ success: boolean }> {
-  const incrementedNonce = (await getNonce(nodeUri, consumerAddress)) + 1;
-  // ocean-node validates this against `address + nonce + command + issuerPeerId` (nonceHandler
-  // .verifyConsumerSignature), where issuerPeerId is empty for every command except
-  // CREATE_AUTH_TOKEN. Signing the bare `address + nonce` gets rejected with "Invalid signature".
-  const signature = await signNodeCommandMessage({
+  // Mirrors ocean.js invalidateAuthToken, which needs an ethers Signer the smart-account path cannot provide.
+  const { issuerPeerId } = await getVerifiedNodeStatus(nodeUri);
+  const { incrementedNonce, signature } = await signNodeCommand({
     command: PROTOCOL_COMMANDS.INVALIDATE_AUTH_TOKEN,
     consumerAddress,
-    incrementedNonce,
+    issuerPeerId,
+    nodeUri,
     signMessage,
   });
-  return ProviderInstance.invalidateAuthToken(
-    {
-      getAddress: async () => consumerAddress,
-      signMessage: async () => signature,
-    } as any,
+  return sendNodeCommand(nodeUri, {
+    command: PROTOCOL_COMMANDS.INVALIDATE_AUTH_TOKEN,
+    address: consumerAddress,
+    nonce: incrementedNonce.toString(),
+    signature,
     token,
-    normalizeNodeUri(nodeUri)
-  );
+  });
 }
 
 export async function initializeCompute(
@@ -667,14 +697,58 @@ export async function* streamServiceLogs(
   }
 }
 
+/**
+ * How a read of a service's log ended. Every case returns what arrived, but only 'eof' means the
+ * node sent all of it: 'idle' and 'max' are how a read of a running service's never-ending log is
+ * meant to stop, while 'error' (the transfer broke off) and 'aborted' (the caller cancelled) cut
+ * one short.
+ */
+export type ServiceLogsReadEnd = 'eof' | 'idle' | 'max' | 'aborted' | 'error';
+
+type ServiceLogsReadOptions = {
+  idleMs?: number;
+  maxMs?: number;
+  /**
+   * Lets a caller that goes away (e.g. unmounts) end the read now rather than after `maxMs`.
+   * Resolves with whatever arrived so far.
+   */
+  signal?: AbortSignal;
+  /**
+   * Off by default, because the live panel would rather show an empty log than crash. A download
+   * turns it on: it must tell "the node has no logs" from "the request failed", and withNodeAuth
+   * can only re-mint the token on a 401 that reaches it.
+   */
+  throwOnError?: boolean;
+};
+
+/** For callers that only need the text. */
 export async function getServiceLogs(
   nodeUri: NodeUri,
   signerOrAuthToken: SignerOrAuthTokenOrSignature,
   serviceId: string,
   since?: string,
-  { idleMs = 1500, maxMs = 15000 }: { idleMs?: number; maxMs?: number } = {}
+  options: ServiceLogsReadOptions = {}
 ): Promise<string> {
+  return (await readServiceLogs(nodeUri, signerOrAuthToken, serviceId, since, options)).text;
+}
+
+/** Also says how the read ended, for a caller that must not treat a broken-off log as a whole one. */
+export async function readServiceLogs(
+  nodeUri: NodeUri,
+  signerOrAuthToken: SignerOrAuthTokenOrSignature,
+  serviceId: string,
+  since?: string,
+  { idleMs = 1500, maxMs = 15000, signal, throwOnError = false }: ServiceLogsReadOptions = {}
+): Promise<{ text: string; end: ServiceLogsReadEnd }> {
   const controller = new AbortController();
+  // Forwarded into our own controller rather than handed down as is: that controller is the one the
+  // dial, the stream and the drain below already listen to.
+  const onExternalAbort = () => controller.abort();
+  if (signal?.aborted) {
+    controller.abort();
+  } else {
+    signal?.addEventListener('abort', onExternalAbort, { once: true });
+  }
   let stream;
   try {
     stream = await serviceStreamableLogsProvider().serviceGetStreamableLogs(
@@ -685,17 +759,25 @@ export async function getServiceLogs(
       controller.signal
     );
   } catch (error) {
+    signal?.removeEventListener('abort', onExternalAbort);
+    if (throwOnError) {
+      throw error;
+    }
     // The P2P command can time out (e.g. an old node still streaming with follow:true, or no
     // response). Surface nothing rather than crashing the panel — the caller shows a friendly state.
     console.warn('serviceGetStreamableLogs failed:', error);
-    return '';
+    return { text: '', end: 'error' };
   }
   if (!stream) {
-    return '';
+    signal?.removeEventListener('abort', onExternalAbort);
+    // Nothing to read (the HTTP provider's answer to a non-200), so nothing was cut short.
+    return { text: '', end: 'eof' };
   }
   const toBytes = serviceLogChunkToBytes;
 
   const parts: Uint8Array[] = [];
+  // Set by the first finish(); later calls (e.g. the stream erroring because finish aborted it) can't change it.
+  let end: ServiceLogsReadEnd = 'eof';
 
   // Drain the (never-ending) follow stream until it goes idle or hits the hard cap, then abort it.
   // The idle timer only arms AFTER the first chunk — the initial P2P round-trip + node-side stream
@@ -703,18 +785,25 @@ export async function getServiceLogs(
   await new Promise<void>((resolve) => {
     let settled = false;
     let idleTimer: ReturnType<typeof setTimeout> | undefined;
-    const finish = () => {
+    const finish = (reason: ServiceLogsReadEnd) => {
       if (settled) {
         return;
       }
       settled = true;
+      end = reason;
       clearTimeout(idleTimer);
       clearTimeout(maxTimer);
       controller.abort();
       resolve();
     };
     // Hard ceiling — always fires even if no chunk ever arrives (empty/hung stream).
-    const maxTimer = setTimeout(finish, maxMs);
+    const maxTimer = setTimeout(() => finish('max'), maxMs);
+    // Otherwise a cancelled read would still wait out the idle window or the ceiling.
+    if (controller.signal.aborted) {
+      finish('aborted');
+    } else {
+      controller.signal.addEventListener('abort', () => finish('aborted'), { once: true });
+    }
 
     (async () => {
       try {
@@ -728,16 +817,18 @@ export async function getServiceLogs(
           }
           // Arm/reset the idle window only once output has started flowing.
           clearTimeout(idleTimer);
-          idleTimer = setTimeout(finish, idleMs);
+          idleTimer = setTimeout(() => finish('idle'), idleMs);
         }
         // Stream ended on its own (not following) — we have everything.
-        finish();
+        finish('eof');
       } catch {
-        // Abort (or transport error) ends iteration — return whatever was collected.
-        finish();
+        // Our own abort lands here too, but finish() already ran for it; anything else broke the
+        // transfer off. Either way, return whatever was collected.
+        finish('error');
       }
     })();
   });
+  signal?.removeEventListener('abort', onExternalAbort);
 
   const total = parts.reduce((sum, p) => sum + p.length, 0);
   const merged = new Uint8Array(total);
@@ -746,7 +837,7 @@ export async function getServiceLogs(
     merged.set(p, offset);
     offset += p.length;
   }
-  return demuxDockerLogs(merged);
+  return { text: demuxDockerLogs(merged), end };
 }
 
 /**
@@ -870,11 +961,10 @@ export async function getNodeLogs({
   params: NodeLogsParams;
   signMessage: SignMessageFn;
 }) {
-  const incrementedNonce = (await getNonce(nodeUri, consumerAddress)) + 1;
-  const signature = await signNodeCommandMessage({
+  const { incrementedNonce, signature } = await signNodeCommand({
     command: PROTOCOL_COMMANDS.GET_LOGS,
     consumerAddress,
-    incrementedNonce,
+    nodeUri,
     signMessage,
   });
   return ProviderInstance.downloadNodeLogs(
@@ -900,11 +990,10 @@ export async function fetchNodeConfig({
   nodeUri: NodeUri;
   signMessage: SignMessageFn;
 }) {
-  const incrementedNonce = (await getNonce(nodeUri, consumerAddress)) + 1;
-  const signature = await signNodeCommandMessage({
+  const { incrementedNonce, signature } = await signNodeCommand({
     command: PROTOCOL_COMMANDS.FETCH_CONFIG,
     consumerAddress,
-    incrementedNonce,
+    nodeUri,
     signMessage,
   });
   return sendNodeCommand(nodeUri, {
@@ -929,11 +1018,10 @@ export async function pushNodeConfig({
   nodeUri: NodeUri;
   signMessage: SignMessageFn;
 }) {
-  const incrementedNonce = (await getNonce(nodeUri, consumerAddress)) + 1;
-  const signature = await signNodeCommandMessage({
+  const { incrementedNonce, signature } = await signNodeCommand({
     command: PROTOCOL_COMMANDS.PUSH_CONFIG,
     consumerAddress,
-    incrementedNonce,
+    nodeUri,
     signMessage,
   });
   return sendNodeCommand(nodeUri, {
@@ -967,11 +1055,10 @@ export async function collectNodeFees({
   signMessage: SignMessageFn;
   tokenAddress: string;
 }): Promise<{ tx: string; message: string }> {
-  const incrementedNonce = (await getNonce(nodeUri, consumerAddress)) + 1;
-  const signature = await signNodeCommandMessage({
+  const { incrementedNonce, signature } = await signNodeCommand({
     command: PROTOCOL_COMMANDS.COLLECT_FEES,
     consumerAddress,
-    incrementedNonce,
+    nodeUri,
     signMessage,
   });
   const response = await sendNodeCommand(nodeUri, {

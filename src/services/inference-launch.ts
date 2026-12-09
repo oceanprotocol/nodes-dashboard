@@ -1,9 +1,10 @@
-import { GpuSelection, ResourceSizing } from '@/components/hooks/use-inference-allocation';
+import { GpuRequest, GpuSelection, ResourceSizing } from '@/components/hooks/use-inference-allocation';
 import { CHAIN_ID } from '@/constants/chains';
 import { USDC } from '@/constants/tokens';
 import { SelectedInferenceEnv } from '@/context/inference-context';
 import { isValidServicePassword, SERVICE_PASSWORD_ENV, SERVICE_PASSWORD_RULE } from '@/lib/service-password';
 import { buildModelDefaults } from '@/services/huggingface-service';
+import { withSecureTls } from '@/services/secure-tls';
 import { buildServiceMetadata, ServiceAppType } from '@/services/service-metadata';
 import { VLLM_GATE_ENTRYPOINT } from '@/services/vllm-gate';
 import { ComputeResource } from '@/types/environments';
@@ -20,6 +21,13 @@ import {
   validatePlanFor,
 } from '@/utils/env-resources';
 import { formatTokenAmount } from '@/utils/formatters';
+import {
+  assertHostPorts,
+  buildPortsRequest,
+  getHostPortRange,
+  HostPortInputs,
+  selectHostPortInputs,
+} from '@/utils/host-ports';
 import { ComputeResourceRequest, grantableAmount, ServiceRestartParams, ServiceStartParams } from '@oceanprotocol/lib';
 
 /**
@@ -712,6 +720,13 @@ function isGpuId(id: string, type?: string): boolean {
 export type BookedServiceResources = {
   /** Per-GPU-type unit counts, keyed the way useInferenceAllocation merges types (by description). */
   gpuSelection: GpuSelection;
+  /**
+   * The booked GPU ids the env still advertises. Pricing must name these: the service's own units are
+   * in use, so drawing ids from the env's free units would leave them out.
+   */
+  gpuRequests: GpuRequest[];
+  /** Booked GPU ids the env no longer advertises. Their fee is unknown, so the booking cannot be priced. */
+  unpricedGpuIds: string[];
   /** The booked CPU/RAM/disk as `exact` sizing — shown/priced verbatim, never re-clamped. */
   sizing: ResourceSizing;
 };
@@ -760,14 +775,24 @@ export function parseServiceResources(
   // A booked GPU id the env no longer advertises can't be mapped to a group — attribute it to a `GPU`
   // key no group uses, so its units aren't silently dropped from the record.
   const envGpuIds = new Set(envGpus.map((r) => r.id));
+  const unpricedGpuIds: string[] = [];
   booked.forEach((amount, id) => {
     if (isGpuId(id) && !envGpuIds.has(id)) {
       gpuSelection.GPU = (gpuSelection.GPU ?? 0) + amount;
+      if (amount > 0) {
+        unpricedGpuIds.push(id);
+      }
     }
   });
 
+  const gpuRequests = envGpus
+    .map((gpu) => ({ id: gpu.id, amount: booked.get(gpu.id) ?? 0 }))
+    .filter((request) => request.amount > 0);
+
   return {
     gpuSelection,
+    gpuRequests,
+    unpricedGpuIds,
     sizing: { mode: 'exact', cpu: amountOf('cpu'), ram: amountOf('ram'), disk: amountOf('disk') },
   };
 }
@@ -785,11 +810,13 @@ export function buildInferenceRestartSpec({
   hfToken,
   servicePassword,
   appType,
+  secureTls,
 }: {
   model: HuggingFaceModel;
   params: ModelParameters;
   hfToken: string;
   servicePassword: string;
+  secureTls: boolean;
   /**
    * Which flow this relaunch came from, so the service's labels keep describing what it now runs.
    * An omitted `metadata` reuses the stored bag, which after a model swap would name the OLD model —
@@ -797,12 +824,14 @@ export function buildInferenceRestartSpec({
    */
   appType: ServiceAppType;
 }): ServiceRestartParams {
+  const runtime = engineRuntime(params);
   const metadata = buildServiceMetadata({ appType, appId: model.id });
-  return {
+  const spec = {
     ...inferenceContainerSpec(model, params),
     userData: buildUserData(hfToken, params.engine, servicePassword),
     ...(metadata ? { metadata } : {}),
   };
+  return withSecureTls(spec, [runtime.port], secureTls);
 }
 
 /**
@@ -811,6 +840,7 @@ export function buildInferenceRestartSpec({
  * request. `userData` is plaintext here — ocean.js encrypts it.
  */
 export function buildInferenceStartParams({
+  hostPortInputs = {},
   model,
   params,
   selectedEnv,
@@ -821,7 +851,9 @@ export function buildInferenceStartParams({
   servicePassword,
   appType,
   gpuPlan,
+  secureTls,
 }: {
+  hostPortInputs?: HostPortInputs;
   model: HuggingFaceModel;
   params: ModelParameters;
   selectedEnv: SelectedInferenceEnv;
@@ -847,8 +879,11 @@ export function buildInferenceStartParams({
    * templates do, which is exactly the collision image matching can't resolve.
    */
   appType: ServiceAppType;
+  secureTls: boolean;
 }): ServiceStartParams {
   const envResources = selectedEnv.environment.resources ?? [];
+  const runtime = engineRuntime(params);
+  assertHostPorts(selectHostPortInputs([runtime.port], hostPortInputs), getHostPortRange(selectedEnv.environment));
 
   // Same freshly-read env the GPU ids are resolved from — so shared-resource contention is caught
   // here too, before the caller runs the escrow deposit tx.
@@ -868,14 +903,15 @@ export function buildInferenceStartParams({
 
   const metadata = buildServiceMetadata({ appType, appId: model.id });
 
-  return {
+  const spec = {
     environment: selectedEnv.environment.id,
     ...inferenceContainerSpec(model, params),
-    exposedPorts: [engineRuntime(params).port],
+    ports: buildPortsRequest([runtime.port], hostPortInputs),
     userData: buildUserData(hfToken, params.engine, servicePassword),
     ...(metadata ? { metadata } : {}),
     resources,
     duration: durationSeconds,
     payment: { chainId: CHAIN_ID, token: USDC.address },
   };
+  return withSecureTls(spec, [runtime.port], secureTls);
 }

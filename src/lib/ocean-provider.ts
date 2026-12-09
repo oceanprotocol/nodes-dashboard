@@ -427,22 +427,6 @@ export class OceanProvider {
     return Number(data);
   }
 
-  async generateAuthToken(address: string, nonce: number, signature: string, peerId: string) {
-    const response = await directNodeCommand({
-      command: 'createAuthToken',
-      peerId,
-      body: {
-        address,
-        signature,
-        nonce,
-      },
-    });
-    const data = await response.json();
-    const token = data.token;
-
-    return token;
-  }
-
   async updateConfiguration(
     authToken: string,
     address: string,
