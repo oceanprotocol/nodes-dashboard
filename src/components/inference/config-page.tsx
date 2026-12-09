@@ -1,6 +1,8 @@
 import Button from '@/components/button/button';
 import Card from '@/components/card/card';
 import Container from '@/components/container/container';
+import useLiveEnv from '@/components/hooks/use-live-env';
+import HostPortsInput from '@/components/inference/host-ports-input';
 import InferenceHydrationError from '@/components/inference/inference-hydration-error';
 import InferenceNavigation from '@/components/inference/inference-navigation';
 import InferenceStepper from '@/components/inference/inference-stepper';
@@ -18,6 +20,7 @@ import {
   SERVICE_PASSWORD_ENV,
   SERVICE_PASSWORD_RULE,
 } from '@/lib/service-password';
+import { enginePort } from '@/services/inference-launch';
 import { detailsPath, firstQueryValue, INFERENCE_PATHS } from '@/services/inference-url';
 import { readSavedServicePassword } from '@/services/service-password-memory';
 import { recallTemplateEnv } from '@/services/template-env-memory';
@@ -26,6 +29,15 @@ import { ModelParameters as ModelParametersType } from '@/types/huggingface';
 import { InferenceFlowType } from '@/types/inference';
 import { validateEnvValue } from '@/types/templates';
 import { gpuRequirementOf } from '@/utils/env-resources';
+import {
+  exceedsMaxPortsPerService,
+  getHostPortAvailability,
+  getHostPortRange,
+  hostPortsInUseErrors,
+  parseHostPortsParam,
+  selectHostPortInputs,
+  validateHostPorts,
+} from '@/utils/host-ports';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import { Tooltip } from '@mui/material';
 import { useParams } from 'next/navigation';
@@ -44,6 +56,14 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
   // Editing a running service: env step was skipped, so prev goes back to the model picker.
   const isEditMode = router.query.edit === '1';
   const {
+    hostPortInputs,
+    setHostPortInputs,
+    hostPortErrors,
+    setHostPortErrors,
+    hostPortSectionError,
+    setHostPortSectionError,
+    isHostPortScopeSeeded,
+    markHostPortsSeeded,
     hfToken,
     setHfToken,
     servicePassword,
@@ -61,6 +81,59 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     hydrationFailed,
     buildSelectionQuery,
   } = useInferenceContext();
+  const containerPorts = useMemo(
+    () => (isTemplateFlow ? (selectedTemplate?.exposedPorts ?? []) : [enginePort(engine)]),
+    [isTemplateFlow, selectedTemplate, engine]
+  );
+  // Live env for host-port availability badges + the submit-time in-use re-check (serviceOnDemand's
+  // usedHostPorts/maxPortsPerService). `env` is the node's own copy once read, else the snapshot.
+  const { env: liveEnv, refresh: refreshLiveEnv } = useLiveEnv(selectedEnv?.environment, selectedEnv?.nodeInfo);
+  // The service's own current host ports (Edit): excluded from the in-use check so an unchanged port is
+  // 'current', not red — a running service's own ports are in the node's usedHostPorts list.
+  const ownCurrentPorts = useMemo(
+    () => (isEditMode ? parseHostPortsParam(router.query.hostPorts) : undefined),
+    [isEditMode, router.query.hostPorts]
+  );
+  // The live env's advertised range (the snapshot's until read, the default when neither advertises one).
+  const hostPortRange = getHostPortRange(liveEnv);
+  const hostPortStatuses = useMemo(
+    () => getHostPortAvailability(liveEnv, hostPortInputs, { containerPorts, ownCurrentPorts }),
+    [liveEnv, hostPortInputs, containerPorts, ownCurrentPorts]
+  );
+  // useLiveEnv does NOT dial on mount, so badges would read the (possibly stale / serviceOnDemand-less)
+  // backend snapshot until something refreshes. Dial once per env — non-forced/coalesced — the first time
+  // a port is pinned; never for an all-auto launch, and not on every keystroke (keyed by env+node).
+  const liveEnvDialedRef = useRef<string | null>(null);
+  const hasPinnedHostPort = containerPorts.some((port) => (hostPortInputs[port] ?? '').trim() !== '');
+  useEffect(() => {
+    const key = `${selectedEnv?.nodeInfo?.id ?? ''}:${selectedEnv?.environment?.id ?? ''}`;
+    if (hasPinnedHostPort && liveEnvDialedRef.current !== key) {
+      liveEnvDialedRef.current = key;
+      void refreshLiveEnv();
+    }
+  }, [hasPinnedHostPort, selectedEnv?.nodeInfo?.id, selectedEnv?.environment?.id, refreshLiveEnv]);
+  // On Edit, prefill the host-port inputs from the service's current ports (carried on the query by the
+  // manage page). Seeded once per scope per Edit session (the manage page resets the flag on Edit) — the
+  // flag lives in context so it survives the config → payment navigation, so clearing every field to
+  // auto on config is not re-seeded away on payment.
+  useEffect(() => {
+    if (!isEditMode || containerPorts.length === 0 || isHostPortScopeSeeded) {
+      return;
+    }
+    if (!firstQueryValue(router.query.serviceId)) {
+      return;
+    }
+    markHostPortsSeeded();
+    setHostPortInputs(selectHostPortInputs(containerPorts, parseHostPortsParam(router.query.hostPorts)));
+  }, [
+    isEditMode,
+    containerPorts,
+    isHostPortScopeSeeded,
+    markHostPortsSeeded,
+    router.query.serviceId,
+    router.query.hostPorts,
+    setHostPortInputs,
+  ]);
   // Selected models come from context (hydrated centrally from the query params on reload).
   const modelIds = useMemo(() => selectedModels.map((m) => m.id), [selectedModels]);
   const paramRefs = useRef<Record<string, ModelParametersHandle | null>>({});
@@ -263,6 +336,39 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     setSubmitError(null);
+    {
+      const errors = validateHostPorts(
+        selectHostPortInputs(containerPorts, hostPortInputs),
+        hostPortRange
+      );
+      setHostPortErrors(errors);
+      if (Object.keys(errors).length) return;
+      // More container ports than the node allows per service — nothing to pick around, so block here.
+      const overMax = exceedsMaxPortsPerService(liveEnv, containerPorts.length);
+      if (overMax !== null) {
+        setHostPortSectionError(`This node allows at most ${overMax} ports per service.`);
+        return;
+      }
+      setHostPortSectionError(null);
+      // Only dial the node when a port is actually pinned — an all-auto launch must not pay an extra
+      // round-trip on every Next. Re-fetch right before blocking so a stale snapshot can't reject a port
+      // the node has since freed; block ONLY on a fresh node read (`read.fresh`) — a failed/stale read
+      // (unreachable/unidentified/cached) falls through to the node's own authoritative check.
+      const pinned = containerPorts.some((port) => (hostPortInputs[port] ?? '').trim() !== '');
+      if (pinned) {
+        const read = await refreshLiveEnv(true);
+        const inUse = read.fresh
+          ? hostPortsInUseErrors(read.env, selectHostPortInputs(containerPorts, hostPortInputs), {
+              containerPorts,
+              ownCurrentPorts,
+            })
+          : {};
+        if (Object.keys(inUse).length) {
+          setHostPortErrors(inUse);
+          return;
+        }
+      }
+    }
     if (isCustomModelFlow) {
       if (!isValidServicePassword(servicePassword)) {
         setSubmitError(SERVICE_PASSWORD_RULE);
@@ -349,6 +455,19 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     goToNextStep();
   };
 
+  const hostPorts = (
+    <HostPortsInput
+      containerPorts={containerPorts}
+      values={hostPortInputs}
+      range={hostPortRange}
+      errors={hostPortErrors}
+      sectionError={hostPortSectionError}
+      onChange={setHostPortInputs}
+      statuses={hostPortStatuses}
+      usedHostPorts={liveEnv?.serviceOnDemand?.usedHostPorts}
+    />
+  );
+
   return (
     <Container className="pageRoot">
       <SectionTitle
@@ -415,6 +534,7 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                   tooltip="Send this password as `Authorization: Bearer <password>` (the API key in OpenAI clients)."
                   value={servicePassword}
                 />
+                {hostPorts}
               </Card>
               {modelIds.map((id) => (
                 <ModelParameters
@@ -433,7 +553,7 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                 <h3>{selectedTemplate?.name ?? 'Template'} settings</h3>
                 <div className="textSecondary">
                   {isEditMode
-                    ? 'Update the settings and relaunch. The container restarts on the same environment with the same paid session, so the endpoint URL is unchanged.'
+                    ? 'Update settings and restart within the current paid session.'
                     : 'Optional settings for this app.'}
                 </div>
               </div>
@@ -475,7 +595,7 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                     />
                   )
                 )
-              ) : !showsPicker ? (
+              ) : !showsPicker && !containerPorts.length ? (
                 <div className="textSecondary">This template has no configurable settings.</div>
               ) : null}
               {isEditMode && (
@@ -483,6 +603,7 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                   Tokens and other secrets from the original launch aren&apos;t stored, so re-enter the ones you need.
                 </div>
               )}
+              {hostPorts}
             </Card>
           )}
 

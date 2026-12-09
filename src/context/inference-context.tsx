@@ -29,6 +29,7 @@ import { ComputeEnvironment, EnvNodeInfo, NodeEnvironments } from '@/types/envir
 import { HuggingFaceModel, InferenceEngine, ModelParameters } from '@/types/huggingface';
 import { AppTemplate } from '@/types/templates';
 import type { GpuPlan } from '@/utils/env-resources';
+import type { HostPortErrors, HostPortInputs } from '@/utils/host-ports';
 import axios from 'axios';
 import { NextRouter, useRouter } from 'next/router';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -84,6 +85,21 @@ export type SelectedInferenceEnv = {
 };
 
 type InferenceContextType = {
+  hostPortInputs: HostPortInputs;
+  setHostPortInputs: (inputs: HostPortInputs) => void;
+  hostPortErrors: HostPortErrors;
+  setHostPortErrors: (errors: HostPortErrors) => void;
+  hostPortSectionError: string | null;
+  setHostPortSectionError: (error: string | null) => void;
+  /** Whether the Edit host-port inputs have already been seeded for the current scope. */
+  isHostPortScopeSeeded: boolean;
+  /** Mark the current scope's host-port inputs as seeded (survives config → payment navigation). */
+  markHostPortsSeeded: () => void;
+  /**
+   * Forget which scope was seeded, so the next config/payment visit re-seeds from the service's current
+   * ports. Call at the start of each Edit session (not between config and payment).
+   */
+  resetHostPortsSeeded: () => void;
   selectedModels: HuggingFaceModel[];
   setSelectedModels: (models: HuggingFaceModel[]) => void;
   toggleModel: (model: HuggingFaceModel) => void;
@@ -246,6 +262,31 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
   const [modelParamsByModel, setModelParamsByModel] = useState<Record<string, ModelParameters>>({});
   const [selectedTemplate, setSelectedTemplate] = useState<AppTemplate | null>(null);
   const [selectedBucketId, setSelectedBucketId] = useState<string | null>(null);
+  const hostPortScope = `${selectedEnv?.nodeInfo.id}:${selectedEnv?.environment.id}:${selectedTemplate?.id ?? selectedModels.map((m) => m.id).join(',')}:${engine}:${firstQueryValue(router.query.serviceId) ?? 'new'}`;
+  const [hostPorts, setHostPorts] = useState<{ scope: string; inputs: HostPortInputs }>({ scope: '', inputs: {} });
+  const hostPortInputs = hostPorts.scope === hostPortScope ? hostPorts.inputs : NO_ENV_VALUES;
+  const [hostPortErrors, setHostPortErrors] = useState<HostPortErrors>({});
+  const [hostPortSectionError, setHostPortSectionError] = useState<string | null>(null);
+  // Whether the Edit host-port inputs have been seeded from the current service for THIS scope. Lives
+  // in context (not a per-page ref) so it survives the config → payment navigation: once config seeds
+  // and clears fields, payment must not re-seed and clobber the user's "switch all to auto". Scope-keyed
+  // like hostPortInputs, so a different service/env/template re-seeds on its own.
+  const [hostPortsSeededScope, setHostPortsSeededScope] = useState<string | null>(null);
+  const isHostPortScopeSeeded = hostPortsSeededScope === hostPortScope;
+  const markHostPortsSeeded = useCallback(() => setHostPortsSeededScope(hostPortScope), [hostPortScope]);
+  const resetHostPortsSeeded = useCallback(() => setHostPortsSeededScope(null), []);
+  const setHostPortInputs = useCallback(
+    (inputs: HostPortInputs) => {
+      setHostPorts({ scope: hostPortScope, inputs });
+      setHostPortErrors({});
+      setHostPortSectionError(null);
+    },
+    [hostPortScope]
+  );
+  useEffect(() => {
+    setHostPortErrors({});
+    setHostPortSectionError(null);
+  }, [hostPortScope]);
   // Env values are only ever meant for the launch they were typed for: the template, and on Edit the
   // service being relaunched. Stored with that scope, and read back only while the scope still matches,
   // so values committed for one service never reach another's serviceRestart.
@@ -782,6 +823,15 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
 
   const value = useMemo<InferenceContextType>(
     () => ({
+      hostPortInputs,
+      setHostPortInputs,
+      hostPortErrors,
+      setHostPortErrors,
+      hostPortSectionError,
+      setHostPortSectionError,
+      isHostPortScopeSeeded,
+      markHostPortsSeeded,
+      resetHostPortsSeeded,
       selectedModels,
       setSelectedModels,
       toggleModel,
@@ -811,6 +861,8 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       templateEnvValues,
       setTemplateEnvValues,
       clearSelection: () => {
+        setHostPortInputs({});
+        resetHostPortsSeeded();
         setSelectedModels([]);
         setSelectedEnv(null);
         setHfToken('');
@@ -829,6 +881,13 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       buildSelectionQuery,
     }),
     [
+      hostPortInputs,
+      setHostPortInputs,
+      hostPortErrors,
+      hostPortSectionError,
+      isHostPortScopeSeeded,
+      markHostPortsSeeded,
+      resetHostPortsSeeded,
       selectedModels,
       toggleModel,
       selectSingleModel,
