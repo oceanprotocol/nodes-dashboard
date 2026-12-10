@@ -8,7 +8,7 @@ import { SignMessageFn } from '@/lib/use-ocean-account';
 import { withTimeout } from '@/lib/with-timeout';
 import { Multiaddr, multiaddr } from '@multiformats/multiaddr';
 import {
-  decodeJwt,
+  PROTOCOL_COMMANDS,
   ProviderInstance,
   type ComputeAlgorithm,
   type ComputeAsset,
@@ -305,21 +305,37 @@ export async function createAuthToken({
   validUntil?: number;
 }): Promise<{ token: string; validUntil: number }> {
   const expiry = validUntil ?? Date.now() + AUTH_TOKEN_VALIDITY_MS;
-  const token = await ProviderInstance.generateAuthToken(
-    toCredential(consumerAddress, signMessage),
+  const sign = issuerPeerId ? signOnlyForIssuer(signMessage, issuerPeerId) : signMessage;
+  const result = await ProviderInstance.generateAuthToken(
+    toCredential(consumerAddress, sign),
     normalizeNodeUri(nodeUri),
     {
       chainId: CHAIN_ID,
       validUntil: expiry,
     }
   );
-  if (!token) {
-    throw new Error('The node did not return an auth token');
+  return { token: asAuthToken(result), validUntil: expiry };
+}
+
+// The signed create-auth-token message starts with `address + nonce + "createAuthToken" + issuerPeerId`,
+// where issuerPeerId is the identity ocean.js verified, so the target can be checked before signing.
+function signOnlyForIssuer(signMessage: SignMessageFn, issuerPeerId: string): SignMessageFn {
+  return async (message) => {
+    const [signedPrefix] = message.split('|');
+    if (!signedPrefix.endsWith(`${PROTOCOL_COMMANDS.CREATE_AUTH_TOKEN}${issuerPeerId}`)) {
+      throw new Error('The verified node peerId does not match the targeted node; refusing to sign a token.');
+    }
+    return signMessage(message);
+  };
+}
+
+// Over P2P ocean.js hands back the node's reply body instead of throwing when no token came back.
+function asAuthToken(value: unknown): string {
+  if (typeof value === 'string' && value.split('.').length === 3) {
+    return value;
   }
-  if (issuerPeerId && decodeJwt(token)?.issuerPeerId !== issuerPeerId) {
-    throw new Error('The token was issued by a different node than the one targeted.');
-  }
-  return { token, validUntil: expiry };
+  const reason = typeof value === 'string' ? value : (value as { error?: unknown } | null)?.error;
+  throw new Error(typeof reason === 'string' && reason ? reason : 'The node did not return an auth token');
 }
 
 export async function revokeAuthToken({
