@@ -13,6 +13,7 @@ import {
   getNodeEnvs,
   getNodeJobs as getNodeJobsFromService,
   getNodeLogs as getNodeLogsService,
+  getNodeStatus as getNodeStatusFromService,
   getPeerMultiaddr as getPeerMultiaddrFromService,
   getServiceLogs as getServiceLogsFromService,
   getServices as getServicesFromService,
@@ -23,7 +24,6 @@ import {
   listBucketFiles as listBucketFilesService,
   pushNodeConfig,
   renameNodeBucket as renameNodeBucketService,
-  sendNodeCommand,
   serviceExtend as serviceExtendFromService,
   serviceRestart as serviceRestartFromService,
   serviceStart as serviceStartFromService,
@@ -40,6 +40,7 @@ import {
   type NodeComputeJob,
   type NodeLogEntry,
   type NodeLogsParams,
+  type NodeStatus,
   OceanNode,
   type PersistentStorageAccessList,
   type PersistentStorageBucket,
@@ -86,7 +87,6 @@ interface P2PContextType {
    */
   fetchConfig: (args: {
     consumerAddress?: string;
-    expiryTimestamp: number;
     nodeUri: NodeUri;
     signMessage: SignMessageFn;
   }) => Promise<Record<string, any>>;
@@ -129,7 +129,6 @@ interface P2PContextType {
   pushConfig: (args: {
     config: Record<string, any>;
     consumerAddress?: string;
-    expiryTimestamp: number;
     nodeUri: NodeUri;
     signMessage: SignMessageFn;
   }) => Promise<void>;
@@ -179,8 +178,8 @@ interface P2PContextType {
     offset?: number;
     signal?: AbortSignal;
   }) => Promise<AsyncIterable<Uint8Array>>;
+  getNodeStatus: (nodeUri: NodeUri) => Promise<NodeStatus>;
   getPeerMultiaddr: (peerId: string) => Promise<string>;
-  sendCommand: (nodeUri: NodeUri, command: any) => Promise<any>;
   streamComputeResult: (
     nodeUri: NodeUri,
     authToken: string,
@@ -322,12 +321,12 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     [isReady]
   );
 
-  const sendCommand = useCallback(
-    async (nodeUri: NodeUri, command: any) => {
+  const getNodeStatus = useCallback(
+    async (nodeUri: NodeUri) => {
       if (!isReady) {
         throw new Error('Node not ready');
       }
-      return sendNodeCommand(nodeUri, command);
+      return getNodeStatusFromService(nodeUri);
     },
     [isReady]
   );
@@ -437,12 +436,10 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
   const fetchConfigCtx = useCallback(
     async ({
       consumerAddress,
-      expiryTimestamp,
       nodeUri,
       signMessage,
     }: {
       consumerAddress?: string;
-      expiryTimestamp: number;
       nodeUri: NodeUri;
       signMessage: SignMessageFn;
     }) => {
@@ -454,7 +451,6 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       }
       const result = await fetchNodeConfig({
         consumerAddress,
-        expiryTimestamp,
         nodeUri,
         signMessage,
       });
@@ -468,13 +464,11 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
     async ({
       config,
       consumerAddress,
-      expiryTimestamp,
       nodeUri,
       signMessage,
     }: {
       config: Record<string, any>;
       consumerAddress?: string;
-      expiryTimestamp: number;
       nodeUri: NodeUri;
       signMessage: SignMessageFn;
     }) => {
@@ -487,7 +481,6 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
       await pushNodeConfig({
         config,
         consumerAddress,
-        expiryTimestamp,
         nodeUri,
         signMessage,
       });
@@ -830,12 +823,12 @@ export function P2PProvider({ children }: { children: React.ReactNode }) {
         getEnvs,
         getNodeBuckets,
         getNodeLogs,
+        getNodeStatus,
         initializeCompute,
         isReady,
         listBucketFiles,
         pushConfig: pushConfigCtx,
         getPeerMultiaddr,
-        sendCommand,
         serviceStart,
         getServiceStatus,
         getServices,

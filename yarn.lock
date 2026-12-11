@@ -4794,9 +4794,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@oceanprotocol/lib@npm:11.0.0":
-  version: 11.0.0
-  resolution: "@oceanprotocol/lib@npm:11.0.0"
+"@oceanprotocol/lib@npm:11.1.0":
+  version: 11.1.0
+  resolution: "@oceanprotocol/lib@npm:11.1.0"
   dependencies:
     "@chainsafe/libp2p-noise": "npm:^17.0.0"
     "@chainsafe/libp2p-yamux": "npm:^8.0.1"
@@ -4822,7 +4822,7 @@ __metadata:
     libp2p: "npm:^3.3.10"
     multiformats: "npm:^14.0.5"
     uint8arrays: "npm:^6.1.1"
-  checksum: 10c0/5ca3ca99772fbd0437c9ce838520b93aa27d2ef612ee89ac5fedb57eb1bc95e3bb7b5e45e54cdc2e76b208746763834d6ef9406ac82a185f7f5f79b811b1cf6e
+  checksum: 10c0/12e4a9cac78793f6c60b30a3ae0d4f1602ca3d817b710d484c5bc4bb15d18c112f08d27c180d75fc718d6cd60164332200b2c7a8798e361fcca32a25d5529e0e
   languageName: node
   linkType: hard
 
@@ -18492,7 +18492,7 @@ __metadata:
     "@mui/x-data-grid": "npm:^8.14.1"
     "@multiformats/multiaddr": "npm:^13.0.1"
     "@oceanprotocol/contracts": "npm:3.2.0"
-    "@oceanprotocol/lib": "npm:11.0.0"
+    "@oceanprotocol/lib": "npm:11.1.0"
     "@privy-io/alchemy-migration": "npm:^0.0.5"
     "@privy-io/react-auth": "npm:^3.51.0"
     "@ramp-network/ramp-instant-sdk": "npm:^6.2.0"
