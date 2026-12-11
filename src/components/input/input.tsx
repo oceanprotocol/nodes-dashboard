@@ -32,6 +32,10 @@ const StyledTextField = styled(TextField, {
       fontFamily: 'var(--font-inter), sans-serif',
     },
 
+    '& .MuiInputBase-multiline': {
+      padding: 0,
+    },
+
     '& .MuiInputBase-input': {
       color: 'var(--text-primary)',
       fontSize: 16,
@@ -63,6 +67,8 @@ type InputProps = {
   max?: number;
   maxLength?: number;
   min?: number;
+  minRows?: number;
+  multiline?: boolean;
   name?: string;
   onBlur?: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   onChange?: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
@@ -90,6 +96,8 @@ const Input: React.FC<InputProps> = ({
   max,
   maxLength,
   min,
+  minRows,
+  multiline,
   name,
   onBlur,
   onChange,
@@ -118,6 +126,8 @@ const Input: React.FC<InputProps> = ({
       disabled={disabled}
       has_error={invalid || !!errorText}
       error={invalid || !!errorText}
+      minRows={minRows}
+      multiline={multiline}
       name={name}
       onBlur={onBlur}
       onChange={onChange}

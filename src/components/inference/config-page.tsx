@@ -22,6 +22,7 @@ import {
 } from '@/lib/service-password';
 import { enginePort } from '@/services/inference-launch';
 import { detailsPath, firstQueryValue, INFERENCE_PATHS } from '@/services/inference-url';
+import { readSavedServicePassword } from '@/services/service-password-memory';
 import { recallTemplateEnv } from '@/services/template-env-memory';
 import { forcedGpuCountMismatch, templateNeedsBucketPicker, WORKFLOW_ENV_VAR_KEYS } from '@/services/template-launch';
 import { ModelParameters as ModelParametersType } from '@/types/huggingface';
@@ -44,7 +45,8 @@ import { useRouter } from 'next/router';
 import posthog from 'posthog-js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-const EDIT_PASSWORD_NOTE = 'Edit sets this new password. To keep the current one, type it here.';
+const EDIT_KEEPS_PASSWORD_HINT = 'Your current password. Change it to set a new one when you relaunch.';
+const EDIT_NEW_PASSWORD_HINT = 'Relaunching sets this new password. To keep your current one, type it here.';
 
 const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => {
   const params = useParams<{ modelId?: string; templateId?: string }>();
@@ -159,14 +161,19 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
   // Edit: the node doesn't echo a service's env, so the non-secret values this browser launched it
   // with (see template-env-memory) prefill the fields; anything already typed this session wins.
   const editServiceId = isEditMode ? firstQueryValue(router.query.serviceId) : undefined;
-  // Fill in a random password when there is none (a new launch, Edit, or a reload). Back from payment
-  // keeps the one already shown. Once the user types a password, it is theirs.
+  // Fill in a password when there is none (a new launch, Edit, or a reload): on Edit the one kept in
+  // this tab, else a random one. Back from payment keeps the one already shown. Once the user types a
+  // password, it is theirs.
   const passwordTouchedRef = useRef(false);
+  const [savedEditPassword, setSavedEditPassword] = useState('');
+  useEffect(() => {
+    setSavedEditPassword(editServiceId ? readSavedServicePassword(editServiceId) : '');
+  }, [editServiceId]);
   useEffect(() => {
     if (isCustomModelFlow && !servicePassword && !passwordTouchedRef.current) {
-      setServicePassword(generateServicePassword());
+      setServicePassword((editServiceId && readSavedServicePassword(editServiceId)) || generateServicePassword());
     }
-  }, [isCustomModelFlow, servicePassword, setServicePassword]);
+  }, [isCustomModelFlow, servicePassword, setServicePassword, editServiceId]);
   useEffect(() => {
     if (!isTemplateFlow) {
       return;
@@ -178,7 +185,8 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
     const seeded = { ...recalled, ...templateEnvValues };
     if (envSpecs.some((spec) => spec.key === SERVICE_PASSWORD_ENV) && !seeded[SERVICE_PASSWORD_ENV]) {
       // Never launched open.
-      seeded[SERVICE_PASSWORD_ENV] = generateServicePassword();
+      seeded[SERVICE_PASSWORD_ENV] =
+        (editServiceId && readSavedServicePassword(editServiceId)) || generateServicePassword();
     }
     setEnvInputs((prev) =>
       passwordTouchedRef.current && prev[SERVICE_PASSWORD_ENV]
@@ -186,6 +194,13 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
         : seeded
     );
   }, [envSpecs, isTemplateFlow, templateEnvValues, editServiceId, selectedTemplate]);
+
+  const passwordHint = (value: string) => {
+    if (!isEditMode) {
+      return undefined;
+    }
+    return savedEditPassword && value === savedEditPassword ? EDIT_KEEPS_PASSWORD_HINT : EDIT_NEW_PASSWORD_HINT;
+  };
 
   const setEnvValue = (key: string, value: string) => {
     if (key === SERVICE_PASSWORD_ENV) {
@@ -395,7 +410,11 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
       const errors: Record<string, string> = {};
       for (const spec of envSpecs) {
         const value = (envInputs[spec.key] ?? '').trim();
-        if (spec.required && !value) {
+        if (spec.key === SERVICE_PASSWORD_ENV) {
+          if (!isValidServicePassword(value)) {
+            errors[spec.key] = SERVICE_PASSWORD_RULE;
+          }
+        } else if (spec.required && !value) {
           errors[spec.key] = `${spec.key} is required for this template.`;
         } else if (
           spec.key === SERVICE_PASSWORD_ENV ? !isValidServicePassword(value) : !validateEnvValue(spec, value)
@@ -506,22 +525,15 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                   value={hfToken}
                 />
                 <ServicePasswordInput
-                  label={
-                    <div>
-                      {SERVICE_PASSWORD_ENV}{' '}
-                      <Tooltip title="Send this password as `Authorization: Bearer <password>` (the API key in OpenAI clients). Random by default; any value without spaces works.">
-                        <InfoOutlinedIcon className="textAccent1" fontSize="small" />
-                      </Tooltip>
-                    </div>
-                  }
+                  hint={passwordHint(servicePassword)}
                   name={SERVICE_PASSWORD_ENV}
                   onChange={(value) => {
                     passwordTouchedRef.current = true;
                     setServicePassword(value);
                   }}
+                  tooltip="Send this password as `Authorization: Bearer <password>` (the API key in OpenAI clients)."
                   value={servicePassword}
                 />
-                {isEditMode && <div className="textSecondary">{EDIT_PASSWORD_NOTE}</div>}
                 {hostPorts}
               </Card>
               {modelIds.map((id) => (
@@ -563,8 +575,8 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
                   spec.key === SERVICE_PASSWORD_ENV ? (
                     <ServicePasswordInput
                       errorText={envErrors[spec.key]}
+                      hint={passwordHint(envInputs[spec.key] ?? '')}
                       key={spec.key}
-                      label={spec.required ? `${spec.key} (required)` : spec.key}
                       name={spec.key}
                       onChange={(value) => setEnvValue(spec.key, value)}
                       value={envInputs[spec.key] ?? ''}
@@ -586,13 +598,9 @@ const ConfigPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) => 
               ) : !showsPicker && !containerPorts.length ? (
                 <div className="textSecondary">This template has no configurable settings.</div>
               ) : null}
-              {isEditMode && envSpecs.some((spec) => spec.key === SERVICE_PASSWORD_ENV) && (
-                <div className="textSecondary">{EDIT_PASSWORD_NOTE}</div>
-              )}
               {isEditMode && (
                 <div className="textSecondary">
-                  Secrets you entered on the original launch aren&apos;t stored, so re-enter any tokens and passwords
-                  you need.
+                  Tokens and other secrets from the original launch aren&apos;t stored, so re-enter the ones you need.
                 </div>
               )}
               {hostPorts}
