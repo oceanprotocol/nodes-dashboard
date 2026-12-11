@@ -341,11 +341,15 @@ export const loadSubsidyUsage = async (program: SubsidyProgram, payer: string): 
           used: sum(oneTimeBuckets.map((bucket) => Number(bucket.used))),
         }
       : null;
-  const drawable = [oneTime, discount].flatMap((kind) => (kind && kind.remaining > 0 ? [kind] : []));
+  const providerRemaining = [
+    ...oneTimeReports.map((report) => Number(report.buckets[0]?.remaining ?? 0)),
+    ...discountWindowSets.map(minRemaining),
+  ];
+  const drawable = reports.filter((_, index) => providerRemaining[index] > 0);
   return {
     discount,
     oneTime,
-    outOfFunds: drawable.length > 0 && drawable.every((kind) => kind.outOfFunds),
+    outOfFunds: drawable.length > 0 && drawable.every((report) => report.outOfFunds),
     paused: reports.length > 0 && reports.every((report) => report.paused || !report.tokenEnabled),
     userAllowed: reports.some((report) => report.userAllowed),
   };

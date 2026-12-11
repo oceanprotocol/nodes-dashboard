@@ -92,7 +92,11 @@ const PaymentSubsidy = ({ format, isOpfEligible, jobType, nodeAddress, totalCost
   const { data: usage, isError: isUsageError } = useSubsidyUsage();
   const { data: isNodeSubsidized } = useIsNodeSubsidized(nodeAddress);
   const { subsidies: customSubsidies } = useCustomSubsidies();
-  const { data: quote, isError: isQuoteError } = useSubsidyQuote({
+  const {
+    data: quote,
+    isError: isQuoteError,
+    isLoading: isQuoteLoading,
+  } = useSubsidyQuote({
     cost: totalCost,
     isOpfEligible,
     jobType,
@@ -223,7 +227,11 @@ const PaymentSubsidy = ({ format, isOpfEligible, jobType, nodeAddress, totalCost
       );
     }
 
-    if (usage.outOfFunds) {
+    if (usage.outOfFunds && isQuoteLoading) {
+      return null;
+    }
+
+    if (usage.outOfFunds && !(quote && quote.oneTime + quote.discount > 0)) {
       return (
         <SubsidyRow
           description={`${chargedInFull}. ${SUBSIDY_OUT_OF_FUNDS_NOTE}`}
