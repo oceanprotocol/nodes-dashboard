@@ -399,14 +399,17 @@ export const quoteSubsidy = async ({
   };
 
   const paymentList = await Promise.all(
-    [...custom, ...programProviders].map(async (address) => ({
-      address,
-      payment: await withCustomFallback(address, () => loadSubsidyPayment(address)),
-    }))
+    [...custom, ...programProviders].map(async (address) => {
+      const [payment, outOfFunds] = await Promise.all([
+        withCustomFallback(address, () => loadSubsidyPayment(address)),
+        loadIsOutOfFunds(address),
+      ]);
+      return { address, outOfFunds, payment };
+    })
   );
   const payments: Record<string, SubsidyPayment> = {};
-  for (const { address, payment } of paymentList) {
-    if (payment) {
+  for (const { address, outOfFunds, payment } of paymentList) {
+    if (payment && !outOfFunds) {
       payments[address] = payment;
     }
   }
