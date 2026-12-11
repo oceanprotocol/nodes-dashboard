@@ -5,7 +5,9 @@ import Input from '@/components/input/input';
 import Select from '@/components/input/select';
 import Slider from '@/components/slider/slider';
 import Switch from '@/components/switch/switch';
+import TabBar from '@/components/tab-bar/tab-bar';
 import { useInferenceContext } from '@/context/inference-context';
+import { customParamsToJson, parseCustomParamsJson } from '@/services/custom-params-json';
 import {
   buildModelDefaults,
   fetchHuggingFaceModelConfig,
@@ -27,6 +29,7 @@ import {
   sizingContextFromQuery,
 } from '@/services/vram-estimate';
 import {
+  CustomParam,
   HuggingFaceModelConfig,
   InferenceEngine,
   KvCacheDtype,
@@ -264,6 +267,13 @@ const ModelParameters = forwardRef<ModelParametersHandle, ModelParametersProps>(
   const [reloadStatus, setReloadStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   // Raw GPU-layers text while the field is being typed in (null otherwise) — see its onChange.
   const [gpuLayersDraft, setGpuLayersDraft] = useState<string | null>(null);
+  const [customParamsMode, setCustomParamsMode] = useState<'rows' | 'json'>('rows');
+  const [customParamsJson, setCustomParamsJson] = useState('');
+  const [customParamsJsonError, setCustomParamsJsonError] = useState<string | null>(null);
+  const [customParamsJsonTouched, setCustomParamsJsonTouched] = useState(false);
+  // The params last written from the JSON editor. Any other value means the form was reset from
+  // outside (engine switch, reload defaults), so the editor text is regenerated from it.
+  const jsonParamsRef = useRef<CustomParam[] | null>(null);
 
   // Derived, not state: it's a pure function of the loaded config, so it can't go stale against it.
   const architectureWarning = getArchitectureIncompatibility(config?.architecture);
@@ -519,6 +529,58 @@ const ModelParameters = forwardRef<ModelParametersHandle, ModelParametersProps>(
     );
   };
 
+  const switchToJsonMode = () => {
+    if (customParamsMode === 'json') {
+      return;
+    }
+    jsonParamsRef.current = formik.values.customParams;
+    setCustomParamsJson(customParamsToJson(formik.values.customParams));
+    setCustomParamsJsonError(null);
+    setCustomParamsJsonTouched(false);
+    setCustomParamsMode('json');
+  };
+
+  const switchToRowsMode = () => {
+    if (customParamsJsonError) {
+      setCustomParamsJsonTouched(true);
+      return;
+    }
+    setCustomParamsMode('rows');
+  };
+
+  const handleCustomParamsJsonChange = (text: string) => {
+    setCustomParamsJson(text);
+    const result = parseCustomParamsJson(text);
+    if ('error' in result) {
+      setCustomParamsJsonError(result.error);
+      return;
+    }
+    setCustomParamsJsonError(null);
+    jsonParamsRef.current = result.params;
+    formik.setFieldValue('customParams', result.params);
+  };
+
+  useEffect(() => {
+    if (customParamsMode !== 'json' || formik.values.customParams === jsonParamsRef.current) {
+      return;
+    }
+    jsonParamsRef.current = formik.values.customParams;
+    setCustomParamsJson(customParamsToJson(formik.values.customParams));
+    setCustomParamsJsonError(null);
+  }, [customParamsMode, formik.values.customParams]);
+
+  // JSON mode has no per-row inputs, so key errors are listed under the editor by key name.
+  const customParamsJsonErrorText = (): string | undefined => {
+    if (customParamsJsonError) {
+      return customParamsJsonTouched ? customParamsJsonError : undefined;
+    }
+    const rowErrors = (formik.errors.customParams as { key?: string }[] | undefined) ?? [];
+    const messages = rowErrors.flatMap((rowError, index) =>
+      rowError?.key ? [`${formik.values.customParams[index]?.key.trim() || '(empty key)'}: ${rowError.key}`] : []
+    );
+    return messages.length > 0 ? messages.join(' ') : undefined;
+  };
+
   // Re-fetch HF defaults for the current token + pinned revision, then reset the form to them. The
   // entered revision (vLLM only) is preserved — buildDefaults blanks it, but it's what we just
   // fetched against. Rebuilds defaults for the ACTIVE engine so a reload keeps the right branch.
@@ -560,6 +622,11 @@ const ModelParameters = forwardRef<ModelParametersHandle, ModelParametersProps>(
     ref,
     () => ({
       validateAndGet: async () => {
+        if (customParamsMode === 'json' && customParamsJsonError) {
+          setCustomParamsJsonTouched(true);
+          setOpen(true);
+          return null;
+        }
         const errors = await formik.validateForm();
         if (Object.keys(errors).length > 0) {
           // Mark every errored field touched so its message shows. customParams errors are a per-row
@@ -581,7 +648,7 @@ const ModelParameters = forwardRef<ModelParametersHandle, ModelParametersProps>(
       reloadDefaults,
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [formik, discoveredVllmTag]
+    [formik, discoveredVllmTag, customParamsMode, customParamsJsonError]
   );
 
   // Unset vLLM tool params for a model that doesn't support them (llama.cpp has no tool-parser field).
@@ -1084,30 +1151,52 @@ const ModelParameters = forwardRef<ModelParametersHandle, ModelParametersProps>(
 
           <div className={styles.divider} />
 
-          {/* Custom parameters — extra launch flags as key/value pairs. Only rule: non-empty, unique keys. */}
+          {/* Custom parameters — extra launch flags as key/value rows or one JSON object. Only rule: non-empty, unique keys. */}
           <div className={styles.subsection}>
             <div className={styles.subsectionHead}>
               <div>
                 <h4>Model parameters</h4>
                 <div className="textSecondary">
-                  Extra launch flags, appended to the engine command as <code>--key value</code>. You don&apos;t need to
-                  add the leading <code>--</code>.
-                  <br />
-                  Leave the value empty for an on/off flag. Flags added here override the same flags set below.
+                  Extra launch flags, appended to the engine command as <code>--key value</code>. They override the same
+                  flags set below.
                 </div>
               </div>
-              <Button
-                color="accent2"
-                contentBefore={<AddIcon />}
-                onClick={addCustomParam}
-                size="md"
-                type="button"
-                variant="filled"
-              >
-                Add parameter
-              </Button>
+              <TabBar
+                activeKey={customParamsMode}
+                ariaLabel="Model parameters editor"
+                cardVariant="glass"
+                className={styles.modeTabs}
+                selectedButtonColor="accent1"
+                size="sm"
+                tabs={[
+                  { key: 'rows', label: 'Rows', onClick: switchToRowsMode },
+                  { key: 'json', label: 'JSON', onClick: switchToJsonMode },
+                ]}
+              />
             </div>
-            {formik.values.customParams.length > 0 && (
+            {customParamsMode === 'json' ? (
+              <Input
+                ariaLabel="Model parameters JSON"
+                className={styles.jsonEditor}
+                errorText={customParamsJsonErrorText()}
+                hint={
+                  <>
+                    <code>true</code> adds an on/off flag, <code>false</code> its <code>--no-key</code> form. Objects
+                    and arrays are passed as JSON.
+                  </>
+                }
+                minRows={6}
+                multiline
+                name="customParamsJson"
+                onBlur={() => setCustomParamsJsonTouched(true)}
+                onChange={(e) => handleCustomParamsJsonChange(e.target.value)}
+                placeholder={'{\n  "max-num-seqs": 256,\n  "enable-prefix-caching": true\n}'}
+                radius={16}
+                size="sm"
+                type="text"
+                value={customParamsJson}
+              />
+            ) : (
               <div className={styles.paramRows}>
                 {formik.values.customParams.map((param, index) => (
                   <div className={styles.paramRow} key={index}>
@@ -1142,6 +1231,19 @@ const ModelParameters = forwardRef<ModelParametersHandle, ModelParametersProps>(
                     </Button>
                   </div>
                 ))}
+                <div className={styles.paramRowsFooter}>
+                  <Button
+                    color="accent2"
+                    contentBefore={<AddIcon />}
+                    onClick={addCustomParam}
+                    size="md"
+                    type="button"
+                    variant="filled"
+                  >
+                    Add parameter
+                  </Button>
+                  <div className="textSecondary">Leave the value empty for an on/off flag.</div>
+                </div>
               </div>
             )}
           </div>
