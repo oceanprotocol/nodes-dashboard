@@ -6,6 +6,7 @@ import {
   getProgramSummary,
   getSubsidyPaymentNote,
   SUBSIDY_GATE_COPY,
+  SUBSIDY_OUT_OF_FUNDS_NOTE,
   SUBSIDY_PAYMENT_COPY,
 } from '@/components/subsidy/subsidy-copy';
 import SubsidyPaymentChips from '@/components/subsidy/subsidy-payment-chips';
@@ -21,11 +22,19 @@ import {
   SubsidyPayment,
   SubsidyWorkload,
 } from '@/lib/subsidy';
-import { useIsNodeSubsidized, useSubsidyProgram, useSubsidyQuote, useSubsidyUsage } from '@/lib/use-subsidy';
+import {
+  isCustomSubsidyActive,
+  useCustomSubsidies,
+  useIsNodeSubsidized,
+  useSubsidyProgram,
+  useSubsidyQuote,
+  useSubsidyUsage,
+} from '@/lib/use-subsidy';
 import { SubsidyStatus } from '@/types/subsidy';
 import { formatTokenAmount, formatWalletAddress } from '@/utils/formatters';
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
+import MoneyOffIcon from '@mui/icons-material/MoneyOff';
 import PauseIcon from '@mui/icons-material/Pause';
 import RedeemIcon from '@mui/icons-material/Redeem';
 import ScheduleIcon from '@mui/icons-material/Schedule';
@@ -95,7 +104,12 @@ const PaymentSubsidy = ({
   const { data: program, isError: isProgramError } = useSubsidyProgram();
   const { data: usage, isError: isUsageError } = useSubsidyUsage();
   const { data: isNodeSubsidized } = useIsNodeSubsidized(nodeAddress);
-  const { data: quote, isError: isQuoteError } = useSubsidyQuote({
+  const { subsidies: customSubsidies } = useCustomSubsidies();
+  const {
+    data: quote,
+    isError: isQuoteError,
+    isPending: isQuotePending,
+  } = useSubsidyQuote({
     cost: totalCost,
     isOpfEligible,
     jobType,
@@ -133,6 +147,15 @@ const PaymentSubsidy = ({
   const costAfter = Math.max(0, totalCost - (quote?.total ?? 0));
   const chargedInFull =
     customCovered.length > 0 ? "The ON subsidy doesn't apply to this job" : 'This job is charged in full';
+  const customOutOfFunds =
+    quote && costAfter > 0
+      ? customSubsidies.filter(
+          (subsidy) =>
+            isCustomSubsidyActive(subsidy.data) &&
+            !!subsidy.data?.usage?.outOfFunds &&
+            ![...customCovered, ...customGated].some((entry) => entry.address === subsidy.address)
+        )
+      : [];
 
   const renderOpfRow = () => {
     if (!program || !usage) {
@@ -209,12 +232,30 @@ const PaymentSubsidy = ({
     if (usage.paused) {
       return (
         <SubsidyRow
-          description={`The program is paused or out of funds. ${chargedInFull}.`}
+          description={`The program is paused. ${chargedInFull}.`}
           end={<span className="chip chipError">Unavailable</span>}
           icon={<PauseIcon fontSize="small" />}
           jobType={jobType}
           state="paused"
           title="ON subsidy is unavailable right now"
+          tone="error"
+        />
+      );
+    }
+
+    if (usage.outOfFunds && isQuotePending) {
+      return null;
+    }
+
+    if (usage.outOfFunds && !(quote && quote.oneTime + quote.discount > 0)) {
+      return (
+        <SubsidyRow
+          description={`${chargedInFull}. ${SUBSIDY_OUT_OF_FUNDS_NOTE}`}
+          end={<span className="chip chipError">Out of funds</span>}
+          icon={<MoneyOffIcon fontSize="small" />}
+          jobType={jobType}
+          state="out_of_funds"
+          title="ON subsidy is out of funds right now"
           tone="error"
         />
       );
@@ -361,6 +402,18 @@ const PaymentSubsidy = ({
           state="custom_not_accepted"
           title="Other subsidy not applied to this job"
           tone="neutral"
+        />
+      ))}
+      {customOutOfFunds.map(({ address }) => (
+        <SubsidyRow
+          description={`Contract ${formatWalletAddress(address)}. This job is charged without it. ${SUBSIDY_OUT_OF_FUNDS_NOTE}`}
+          end={<span className="chip chipError">Out of funds</span>}
+          icon={<MoneyOffIcon fontSize="small" />}
+          jobType={jobType}
+          key={address}
+          state="custom_out_of_funds"
+          title="Other subsidy is out of funds right now"
+          tone="error"
         />
       ))}
       {isOpfEligible ? renderOpfRow() : null}

@@ -5,7 +5,11 @@ import Button from '@/components/button/button';
 import Card from '@/components/card/card';
 import FlowSteps, { FlowStep } from '@/components/flow-steps/flow-steps';
 import { captureSubsidyCtaClick } from '@/components/subsidy/subsidy-analytics';
-import { formatSubsidyAmount, formatSubsidyTokenAmount } from '@/components/subsidy/subsidy-copy';
+import {
+  formatSubsidyAmount,
+  formatSubsidyTokenAmount,
+  SUBSIDY_OUT_OF_FUNDS_NOTE,
+} from '@/components/subsidy/subsidy-copy';
 import SubsidyInfoButton from '@/components/subsidy/subsidy-info-button';
 import SubsidyStatusError from '@/components/subsidy/subsidy-status-error';
 import SubsidyTiles from '@/components/subsidy/subsidy-tiles';
@@ -71,19 +75,28 @@ const ActiveSubsidy = () => {
   }
 
   const discountWindow = usage?.discount ? getBindingWindow(usage.discount.windows) : null;
-  const creditLeft = (program?.oneTime && usage?.oneTime?.remaining) || 0;
+  const creditFunded = !!usage?.oneTime && !usage.oneTime.outOfFunds;
+  const discountFunded = !!usage?.discount && !usage.discount.outOfFunds;
+  const creditLeft = (program?.oneTime && creditFunded && usage?.oneTime?.remaining) || 0;
   const discountRemaining = usage?.discount?.remaining ?? 0;
   const discountLeft =
-    program?.discount && discountWindow && Number.isFinite(discountRemaining) ? discountRemaining : 0;
-  const discountUnlimited = !!program?.discount && !!usage?.discount && !discountWindow;
+    program?.discount && discountFunded && discountWindow && Number.isFinite(discountRemaining) ? discountRemaining : 0;
+  const discountUnlimited = !!program?.discount && discountFunded && !discountWindow;
 
   const chip = !usage ? null : usage.paused ? (
     <span className="chip chipError">Unavailable</span>
   ) : !usage.userAllowed ? (
     <span className="chip chipWarning">Not active yet</span>
+  ) : usage.outOfFunds ? (
+    <span className="chip chipError">Out of funds</span>
   ) : (
     <span className="chip chipSuccess">Active</span>
   );
+
+  const renderKindNote = (kind: { outOfFunds: boolean; remaining: number }) =>
+    !usage?.outOfFunds && kind.outOfFunds && kind.remaining > 0 ? (
+      <span className={styles.small}>Out of funds right now. {SUBSIDY_OUT_OF_FUNDS_NOTE}</span>
+    ) : null;
 
   return (
     <>
@@ -97,6 +110,10 @@ const ActiveSubsidy = () => {
           {!usage.userAllowed ? (
             <span className={styles.small}>
               Your wallet isn&apos;t on the subsidy list yet. Services are charged in full until it is.
+            </span>
+          ) : !usage.paused && usage.outOfFunds ? (
+            <span className={styles.small}>
+              Subsidy is out of funds right now. Services are charged in full. {SUBSIDY_OUT_OF_FUNDS_NOTE}
             </span>
           ) : null}
           <div className={styles.summary}>
@@ -114,14 +131,18 @@ const ActiveSubsidy = () => {
                 allowance={usage.oneTime}
                 payments={program.oneTime.payments}
                 percent={program.oneTime.percent}
-              />
+              >
+                {renderKindNote(usage.oneTime)}
+              </CreditBlock>
             ) : null}
             {program.discount && usage.discount ? (
               <DiscountBlock
                 payments={program.discount.payments}
                 percent={program.discount.percent}
                 windows={usage.discount.windows}
-              />
+              >
+                {renderKindNote(usage.discount)}
+              </DiscountBlock>
             ) : null}
           </div>
           {opfHistory.length > 0 ? (
