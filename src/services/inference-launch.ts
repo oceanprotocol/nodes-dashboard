@@ -474,6 +474,20 @@ function gateEntrypoint(engine: InferenceEngine): { dockerEntrypoint?: string[] 
 }
 
 /**
+ * The image and launch command a model runs with. Shared by start, restart and the subsidy quote, so the quote is
+ * checked against what is launched.
+ */
+export function inferenceContainerSpec(model: HuggingFaceModel, params: ModelParameters) {
+  const runtime = engineRuntime(params);
+  return {
+    image: runtime.image,
+    tag: runtime.tag,
+    dockerCmd: buildEngineCommand(model, params),
+    ...gateEntrypoint(params.engine),
+  };
+}
+
+/**
  * Why a GPU selection can't be turned into a request against a freshly-read environment. Both are
  * recoverable by re-picking, but they are NOT the same thing to tell the user, and only the first is
  * about contention:
@@ -813,10 +827,7 @@ export function buildInferenceRestartSpec({
   const runtime = engineRuntime(params);
   const metadata = buildServiceMetadata({ appType, appId: model.id });
   const spec = {
-    image: runtime.image,
-    tag: runtime.tag,
-    dockerCmd: buildEngineCommand(model, params),
-    ...gateEntrypoint(params.engine),
+    ...inferenceContainerSpec(model, params),
     userData: buildUserData(hfToken, params.engine, servicePassword),
     ...(metadata ? { metadata } : {}),
   };
@@ -894,11 +905,8 @@ export function buildInferenceStartParams({
 
   const spec = {
     environment: selectedEnv.environment.id,
-    image: runtime.image,
-    tag: runtime.tag,
+    ...inferenceContainerSpec(model, params),
     ports: buildPortsRequest([runtime.port], hostPortInputs),
-    dockerCmd: buildEngineCommand(model, params),
-    ...gateEntrypoint(params.engine),
     userData: buildUserData(hfToken, params.engine, servicePassword),
     ...(metadata ? { metadata } : {}),
     resources,

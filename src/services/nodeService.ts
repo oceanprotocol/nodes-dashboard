@@ -593,6 +593,15 @@ export async function getNodeJobs(
   return ProviderInstance.getNodeJobs(normalizeNodeUri(nodeUri), fromTimestamp, signal);
 }
 
+/** Throws when the node can't be reached: over HTTP ocean.js resolves with nothing instead. */
+export async function getNodeStatus(nodeUri: NodeUri, signal?: AbortSignal): Promise<NodeStatus> {
+  const status = await ProviderInstance.getNodeStatus(normalizeNodeUri(nodeUri), signal);
+  if (!status) {
+    throw new Error('Node status unavailable');
+  }
+  return status;
+}
+
 /**
  * Fetch a running service's container logs, collected into a single string. `since` optionally
  * bounds the lower time (Unix seconds, or a relative duration like '30s'/'2h'). Returns '' when the
