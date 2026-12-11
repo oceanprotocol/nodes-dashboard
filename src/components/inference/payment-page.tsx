@@ -57,6 +57,7 @@ import {
   INFERENCE_PATHS,
 } from '@/services/inference-url';
 import { isModelAppType, parseServiceAppType, resolveServiceAppType } from '@/services/service-metadata';
+import { storeLaunchedServicePassword } from '@/services/service-password-memory';
 import { recallTemplateEnv, rememberTemplateEnv } from '@/services/template-env-memory';
 import {
   buildTemplateRestartParams,
@@ -125,6 +126,7 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
     servicePassword,
     setServicePassword,
     forgetServicePassword,
+    shouldRememberServicePassword,
     hydrateFromUrlFinished,
     hydrationFailed,
     buildSelectionQuery,
@@ -791,6 +793,12 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
   // The service is already running, so a failed or cancelled navigation is not a launch error.
   const openLaunchedService = useCallback(
     async (serviceId: string) => {
+      storeLaunchedServicePassword(
+        serviceId,
+        flowType === InferenceFlowType.Template ? templateEnvValues[SERVICE_PASSWORD_ENV] : servicePassword,
+        // Read now, not from this render: the checkbox can change while the launch is pending.
+        shouldRememberServicePassword()
+      );
       await router
         .push({
           pathname: `/inference/instances/${encodeURIComponent(serviceId)}`,
@@ -799,7 +807,15 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
         .catch(() => false);
       forgetServicePassword();
     },
-    [router, buildManageQuery, forgetServicePassword]
+    [
+      router,
+      buildManageQuery,
+      forgetServicePassword,
+      flowType,
+      templateEnvValues,
+      servicePassword,
+      shouldRememberServicePassword,
+    ]
   );
 
   // Prolong: extend the running service's lifetime by jobDurationSeconds (the extra time picked in
@@ -1698,7 +1714,6 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
                     <h3>Password</h3>
                   </div>
                   <ServicePasswordInput
-                    label={SERVICE_PASSWORD_ENV}
                     name={SERVICE_PASSWORD_ENV}
                     onChange={setServicePassword}
                     value={servicePassword}

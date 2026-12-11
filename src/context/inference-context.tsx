@@ -23,6 +23,7 @@ import {
   INFERENCE_PATHS,
 } from '@/services/inference-url';
 import { getModelCompatibility } from '@/services/model-compatibility';
+import { readRememberServicePassword, writeRememberServicePassword } from '@/services/service-password-memory';
 import { fetchTemplates, findTemplateById } from '@/services/service-templates';
 import { ComputeEnvironment, EnvNodeInfo, NodeEnvironments } from '@/types/environments';
 import { HuggingFaceModel, InferenceEngine, ModelParameters } from '@/types/huggingface';
@@ -116,6 +117,11 @@ type InferenceContextType = {
   setServicePassword: (password: string) => void;
   /** After a launch or relaunch: the next launch or Edit starts with a new password. */
   forgetServicePassword: () => void;
+  /** Keep the launched service's password in this tab, so its manage page can show it. */
+  rememberServicePassword: boolean;
+  setRememberServicePassword: (remember: boolean) => void;
+  /** The latest choice, for async work that started before the checkbox changed. */
+  shouldRememberServicePassword: () => boolean;
   jobDurationSeconds: number;
   setJobDurationSeconds: (seconds: number) => void;
   /**
@@ -249,6 +255,8 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
   const [selectedEnv, setSelectedEnv] = useState<SelectedInferenceEnv | null>(null);
   const [hfToken, setHfTokenState] = useState<string>('');
   const [servicePassword, setServicePassword] = useState<string>('');
+  const [rememberServicePassword, setRememberServicePasswordState] = useState(true);
+  const rememberServicePasswordRef = useRef(true);
   const [jobDurationSeconds, setJobDurationSeconds] = useState<number>(0);
   const [engine, setEngineState] = useState<InferenceEngine>(DEFAULT_INFERENCE_ENGINE);
   const [modelParamsByModel, setModelParamsByModel] = useState<Record<string, ModelParameters>>({});
@@ -375,6 +383,16 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
     if (stored) {
       setHfTokenState(stored);
     }
+    const remember = readRememberServicePassword();
+    rememberServicePasswordRef.current = remember;
+    setRememberServicePasswordState(remember);
+  }, []);
+
+  const shouldRememberServicePassword = useCallback(() => rememberServicePasswordRef.current, []);
+  const setRememberServicePassword = useCallback((remember: boolean) => {
+    rememberServicePasswordRef.current = remember;
+    setRememberServicePasswordState(remember);
+    writeRememberServicePassword(remember);
   }, []);
 
   const toggleModel = useCallback(
@@ -826,6 +844,9 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       servicePassword,
       setServicePassword,
       forgetServicePassword,
+      rememberServicePassword,
+      setRememberServicePassword,
+      shouldRememberServicePassword,
       jobDurationSeconds,
       setJobDurationSeconds,
       engine,
@@ -876,6 +897,9 @@ export const InferenceProvider = ({ children }: { children: React.ReactNode }) =
       setHfToken,
       servicePassword,
       forgetServicePassword,
+      rememberServicePassword,
+      setRememberServicePassword,
+      shouldRememberServicePassword,
       jobDurationSeconds,
       engine,
       setEngine,

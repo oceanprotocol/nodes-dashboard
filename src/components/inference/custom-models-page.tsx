@@ -327,7 +327,7 @@ const CustomModelsPage: React.FC = () => {
           <h3>Models</h3>
 
           <div>
-            Models are pulled directly from <strong>Hugging Face</strong> and served on vLLM.{' '}
+            Models are pulled directly from <strong>Hugging Face</strong> and served on vLLM or llama.cpp.{' '}
             <strong>One model per instance</strong>. Gated models need an HF token.
           </div>
 

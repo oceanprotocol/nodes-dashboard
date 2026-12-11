@@ -245,6 +245,55 @@
         grid-column: 2 / 4;
       }
     }
+
+    /* Password kept in this tab: the value in the URL's place, how to use it underneath. */
+    &.passwordSaved {
+      grid-template-areas:
+        'chip action'
+        'value value'
+        'usage usage'
+        'note note';
+      grid-template-columns: 1fr auto;
+      gap: 8px 12px;
+
+      @media (min-width: 768px) {
+        grid-template-areas:
+          'chip value action'
+          '. usage usage'
+          '. note note';
+        grid-template-columns: auto 1fr auto;
+        gap: 4px 12px;
+      }
+    }
+
+    .passwordValue {
+      grid-area: value;
+      min-width: 0;
+      font-family: var(--font-mono);
+      font-weight: 600;
+      overflow-wrap: anywhere;
+    }
+
+    .passwordMasked {
+      color: var(--text-secondary);
+      letter-spacing: 0.16em;
+    }
+
+    .passwordActions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .passwordUsage {
+      grid-area: usage;
+      min-width: 0;
+      font-size: 14px;
+    }
+
+    .passwordNote {
+      grid-area: note;
+    }
   }
 }
 
