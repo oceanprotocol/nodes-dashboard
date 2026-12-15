@@ -489,6 +489,7 @@ export const RunJobProvider = ({ children }: { children: ReactNode }) => {
         };
         try {
           // The gateway dials the peer itself, so this still works when the browser's libp2p dial does not.
+          // Peer ID only: explicit addresses make the gateway skip its peer store and DHT, so stale ones 404.
           const data = await directNodeCommandJson<{
             payment: { amount: string; minLockSeconds: number };
             status?: { httpStatus: number; error?: string };
@@ -496,7 +497,6 @@ export const RunJobProvider = ({ children }: { children: ReactNode }) => {
             body: payload,
             command: 'initializeCompute',
             label: 'Cost estimate',
-            multiaddrs: Array.isArray(multiaddrsOrPeerId) ? multiaddrsOrPeerId : undefined,
             peerId: peerIdOf(multiaddrsOrPeerId) ?? '',
           });
           if (data?.status?.httpStatus != null && data.status.httpStatus >= 400) {
