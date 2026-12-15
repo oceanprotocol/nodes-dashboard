@@ -61,13 +61,18 @@ export class NodeCommandError extends Error {
   }
 }
 
+/** The gateway answered but could not dial the target peer (404, see `directNodeCommandJson`). */
+export function isPeerUnreachable(error: unknown): boolean {
+  return error instanceof NodeCommandError && error.status === 404;
+}
+
 /**
  * One-shot gateway command that expects a JSON body back, with the failure preserved.
  *
  * ocean-node pipes the target node's stream through verbatim, so a success is HTTP 200 + raw JSON
  * with no content-type header, while every failure is a PLAIN TEXT body:
  *   400 `Invalid or unrecognized command: "…"` — the GATEWAY itself predates the command
- *   404 `Cannot open a command stream to peer …` — the peer is unreachable
+ *   404 `Cannot connect to peer …` / `Cannot open a command stream to peer …` — the peer is unreachable
  *   501 `No handler found for command: …` — the TARGET node predates the command
  *   503 — the feature is disabled node-side (e.g. node metrics history)
  *   403/429 — rate limited
