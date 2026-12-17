@@ -102,7 +102,6 @@ export const TOOL_CALL_PARSERS = [
   { label: 'longcat — Meituan LongCat', value: 'longcat' },
   { label: 'olmo3 — AI2 OLMo 3', value: 'olmo3' },
   { label: 'internlm — InternLM2', value: 'internlm' },
-  { label: 'jamba — AI21 Jamba', value: 'jamba' },
   { label: 'xlam — Salesforce xLAM', value: 'xlam' },
   // Format-generic, not family-specific — the fallbacks when nothing above matches.
   { label: 'pythonic — generic Python-call format', value: 'pythonic' },
