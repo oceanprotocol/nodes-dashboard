@@ -1,10 +1,13 @@
 import { getApiRoute } from '@/config';
 import { CHAIN_ID } from '@/constants/chains';
 import { USDC } from '@/constants/tokens';
+import { directNodeCommandJson } from '@/lib/direct-node-command';
+import { withTimeout } from '@/lib/with-timeout';
 import { ApiPaginationResponse } from '@/types/api';
 import { NodeEnvironments } from '@/types/environments';
 import { EnvironmentsFilters } from '@/types/filters';
 import { GPUPopularityDisplay, GPUPopularityStats } from '@/types/nodes';
+import { PROTOCOL_COMMANDS } from '@oceanprotocol/lib';
 import axios from 'axios';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
@@ -16,9 +19,28 @@ const PAGE_SIZE = 20;
 // so an older snapshot means the node stopped answering. 6h outlasts the monitor's first suspension
 // (4h after 3 failed checks), so a node that just came back isn't dropped.
 const OFFLINE_AFTER_MS = 6 * 60 * 60 * 1000;
+// Live nodes answer the gateway in ~1.5s, dead ones get a 404 in ~3.5s.
+const PING_TIMEOUT_MS = 5_000;
 
 // Offline nodes keep their last benchmark score, so without this they top the "Best score" ranking.
 const isNodeOnline = (node: NodeEnvironments) => Date.now() - node.computeEnvironments.timestamp < OFFLINE_AFTER_MS;
+
+// Live double check: one gateway status call per node (`/envs` returns one row per env). No multiaddrs:
+// advertised ones can be stale, and the gateway's own peer lookup reaches nodes they don't.
+const keepReachable = async (envs: NodeEnvironments[]) => {
+  const ids = [...new Set(envs.map((node) => node.id))];
+  const pings = await Promise.allSettled(
+    ids.map((peerId) =>
+      withTimeout(
+        (signal) => directNodeCommandJson({ command: PROTOCOL_COMMANDS.STATUS, label: 'Node ping', peerId, signal }),
+        PING_TIMEOUT_MS,
+        'Node ping'
+      )
+    )
+  );
+  const reachable = ids.filter((_, i) => pings[i].status === 'fulfilled');
+  return envs.filter((node) => reachable.includes(node.id));
+};
 
 export type RawFilters = {
   free?: boolean;
@@ -134,7 +156,7 @@ export const RunJobEnvsProvider = ({ children }: { children: ReactNode }) => {
           },
         });
         if (response.data) {
-          const envs = response.data.envs.filter(isNodeOnline);
+          const envs = await keepReachable(response.data.envs.filter(isNodeOnline));
           setFiltersUnmetFallback(response.data.fallback ?? false);
           setPaginationResponse(response.data.pagination);
           if (operation === 'load-more') {
