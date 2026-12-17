@@ -43,7 +43,7 @@ function peerIdFromMultiaddr(addr: string): string | null {
   return parts.length > 1 ? parts[parts.length - 1].split('/')[0] || null : null;
 }
 
-function peerIdOf(input: NodeUri): string | undefined {
+export function peerIdOf(input: NodeUri): string | undefined {
   if (Array.isArray(input)) {
     return input.map(peerIdFromMultiaddr).find((id): id is string => !!id);
   }

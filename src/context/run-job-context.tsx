@@ -11,13 +11,13 @@ import {
   type NodeUri,
   resolveDatasetAssets,
 } from '@/lib/compute-inputs';
-import { directNodeCommand } from '@/lib/direct-node-command';
+import { directNodeCommandJson, isPeerUnreachable } from '@/lib/direct-node-command';
 import { generateJobName } from '@/lib/job-name';
 import { parseComputeStartReply } from '@/lib/payment-analytics';
 import { computeWorkload, SubsidyJobType } from '@/lib/subsidy';
 import { useOceanAccount } from '@/lib/use-ocean-account';
 import { useStartWithSubsidy } from '@/lib/use-subsidy';
-import { getNodeEnvs, startCompute, startFreeCompute } from '@/services/nodeService';
+import { getNodeEnvs, peerIdOf, startCompute, startFreeCompute } from '@/services/nodeService';
 import {
   ComputeEnvironment,
   ComputeResource,
@@ -36,6 +36,8 @@ import BigNumber from 'bignumber.js';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import { toast } from 'react-toastify';
+
+const NODE_UNREACHABLE_MESSAGE = 'This node is unreachable: it did not answer over P2P or through the HTTP gateway.';
 
 // Clamp a requested GPU amount to [0, available] so a hand-crafted URL can't over-allocate.
 const clampToAvailable = (requested: number, gpuRes?: ComputeResource): number => {
@@ -486,21 +488,17 @@ export const RunJobProvider = ({ children }: { children: ReactNode }) => {
           signature: '',
         };
         try {
-          const multiaddrs = Array.isArray(multiaddrsOrPeerId) ? multiaddrsOrPeerId : undefined;
-          const peerId =
-            typeof multiaddrsOrPeerId === 'string'
-              ? multiaddrsOrPeerId
-              : (multiaddrs?.map((a) => a.match(/\/p2p\/(\S+)/)?.[1]).find(Boolean) ?? '');
-          const response = await directNodeCommand({
-            command: 'initializeCompute',
-            body: payload,
-            multiaddrs,
-            peerId,
-          });
-          const data: {
+          // The gateway dials the peer itself, so this still works when the browser's libp2p dial does not.
+          // Peer ID only: explicit addresses make the gateway skip its peer store and DHT, so stale ones 404.
+          const data = await directNodeCommandJson<{
             payment: { amount: string; minLockSeconds: number };
             status?: { httpStatus: number; error?: string };
-          } = await response.json();
+          }>({
+            body: payload,
+            command: 'initializeCompute',
+            label: 'Cost estimate',
+            peerId: peerIdOf(multiaddrsOrPeerId) ?? '',
+          });
           if (data?.status?.httpStatus != null && data.status.httpStatus >= 400) {
             throw new Error(data.status.error ?? 'Initialize compute failed');
           }
@@ -510,7 +508,7 @@ export const RunJobProvider = ({ children }: { children: ReactNode }) => {
             .toString();
           minLockSeconds = data.payment.minLockSeconds;
         } catch (directError) {
-          onError?.(directError);
+          onError?.(isPeerUnreachable(directError) ? new Error(NODE_UNREACHABLE_MESSAGE) : directError);
           console.error('Failed to fetch estimated cost:', directError);
           return;
         }
