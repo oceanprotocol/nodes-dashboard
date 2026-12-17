@@ -94,6 +94,9 @@ export const RunJobEnvsProvider = ({ children }: { children: ReactNode }) => {
   const [crtPage, setCrtPage] = useState(INITIAL_PAGE);
   // Mirrors crtPage for the multi-page load loop, which advances faster than state settles.
   const pageRef = useRef(INITIAL_PAGE);
+  // Bumped by every new search. The ping wait lets an older search finish after a newer one, so a fetch
+  // only commits (and clears loading) while its search is still the current one.
+  const searchRef = useRef(0);
   const [filters, setFilters] = useState<RawFilters>(DEFAULT_FILTERS);
   const [filtersUnmetFallback, setFiltersUnmetFallback] = useState(false);
   const [gpus, setGpus] = useState<GPUPopularityDisplay>([]);
@@ -145,6 +148,7 @@ export const RunJobEnvsProvider = ({ children }: { children: ReactNode }) => {
       pageSize: number;
       sort: string | null;
     }): Promise<{ envs: NodeEnvironments[]; pagination: ApiPaginationResponse } | null> => {
+      const search = operation === 'new-search' ? ++searchRef.current : searchRef.current;
       setLoading(true);
       try {
         const getEnvs = (page: number, size: number) =>
@@ -171,6 +175,10 @@ export const RunJobEnvsProvider = ({ children }: { children: ReactNode }) => {
             .sort((a, b) => ON_INFERENCE_NODES.indexOf(a.id) - ON_INFERENCE_NODES.indexOf(b.id));
           const paged = response.data.envs.filter((node) => !isInferenceNode(node.id));
           const envs = await keepReachable([...pinned, ...paged].filter(isNodeOnline));
+          // A newer search started meanwhile: drop these results (null also stops the load-more loop).
+          if (search !== searchRef.current) {
+            return null;
+          }
           setFiltersUnmetFallback(response.data.fallback ?? false);
           setPaginationResponse(response.data.pagination);
           if (operation === 'load-more') {
@@ -185,7 +193,9 @@ export const RunJobEnvsProvider = ({ children }: { children: ReactNode }) => {
         console.error('Failed to fetch environments:', error);
         return null;
       } finally {
-        setLoading(false);
+        if (search === searchRef.current) {
+          setLoading(false);
+        }
       }
     },
     [buildFilterParams]
