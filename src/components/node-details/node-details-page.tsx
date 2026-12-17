@@ -26,7 +26,7 @@ const NodeDetailsPage: React.FC = () => {
 
   const { account } = useOceanAccount();
 
-  const { getEnvs: getEnvsP2P, isReady: isP2PReady, sendCommand } = useP2P();
+  const { getEnvs: getEnvsP2P, isReady: isP2PReady } = useP2P();
 
   const { selectedNode, fetchNode, loadingFetchNode } = useNodesContext();
   const { unbanRequests, fetchUnbanRequests } = useUnbanRequestsContext();
@@ -112,7 +112,7 @@ const NodeDetailsPage: React.FC = () => {
         setMaybeStaleEnvData(true);
       }
     });
-  }, [node, isP2PReady, sendCommand, getEnvsP2P]);
+  }, [node, isP2PReady, getEnvsP2P]);
 
   useEffect(() => {
     if (node) {

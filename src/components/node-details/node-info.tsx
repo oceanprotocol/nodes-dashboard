@@ -58,7 +58,6 @@ const NodeInfo: React.FC<NodeInfoProps> = ({ envs, node, nodeOnline }) => {
     try {
       const fetchedConfig = await fetchConfig({
         consumerAddress: account.address,
-        expiryTimestamp: Date.now() + 5 * 60 * 1000, // 5 minutes expiry
         nodeUri: nodeId,
         signMessage,
       });
@@ -83,7 +82,6 @@ const NodeInfo: React.FC<NodeInfoProps> = ({ envs, node, nodeOnline }) => {
     try {
       await pushConfig({
         consumerAddress: account.address,
-        expiryTimestamp: Date.now() + 5 * 60 * 1000, // 5 minutes expiry
         nodeUri: nodeId,
         signMessage,
         config,

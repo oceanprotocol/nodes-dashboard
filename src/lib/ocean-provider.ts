@@ -1,4 +1,3 @@
-import { directNodeCommand } from '@/lib/direct-node-command';
 import {
   buildEscrowBundleArgs,
   ESCROW_AUTH_NO_EXPIRY,
@@ -419,12 +418,6 @@ export class OceanProvider {
     );
     const withdraw = await escrowWithSigner.withdraw(tokenAddresses, normalizedAmounts);
     return withdraw;
-  }
-
-  async getNonce(address: string, peerId: string): Promise<number> {
-    const response = await directNodeCommand({ command: 'nonce', peerId, body: { address } });
-    const data = await response.json();
-    return Number(data);
   }
 
   async updateConfiguration(

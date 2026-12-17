@@ -1,4 +1,3 @@
-import { SignMessageFn } from '@/lib/use-ocean-account';
 import { getBytes, JsonRpcSigner, keccak256, Signer, toUtf8Bytes } from 'ethers';
 
 export async function signMessage(message: string, signer: Signer): Promise<string> {
@@ -15,23 +14,4 @@ export async function signMessage(message: string, signer: Signer): Promise<stri
     }
     throw error;
   }
-}
-
-export async function signNodeCommandMessage({
-  command,
-  consumerAddress,
-  incrementedNonce,
-  issuerPeerId,
-  signMessage,
-}: {
-  command: string;
-  consumerAddress: string;
-  incrementedNonce: number;
-  // The target node's own peerId; the node binds every signed command to it.
-  issuerPeerId: string;
-  signMessage: SignMessageFn;
-}): Promise<string> {
-  const message = `${consumerAddress}${incrementedNonce}${command}${issuerPeerId}`;
-  const signedMessage = await signMessage(message);
-  return signedMessage;
 }
