@@ -586,9 +586,6 @@ export function inferToolCallParser(config: HuggingFaceModelConfig | null): Tool
   if (/internlm/.test(hay)) {
     return 'internlm';
   }
-  if (/jamba/.test(hay)) {
-    return 'jamba';
-  }
   if (/deepseek/.test(hay)) {
     return 'deepseek_v3';
   }
