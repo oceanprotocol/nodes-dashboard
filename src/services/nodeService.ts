@@ -252,10 +252,6 @@ function toCredential(address: string, signMessage: SignMessageFn): SignatureFun
   return { address, signMessage };
 }
 
-export async function getNodeStatus(nodeUri: NodeUri): Promise<NodeStatus> {
-  return ProviderInstance.getNodeStatus(normalizeNodeUri(nodeUri));
-}
-
 export async function getComputeStatus(nodeUri: NodeUri, authToken: string, jobId: string) {
   return ProviderInstance.computeStatus(normalizeNodeUri(nodeUri), authToken, jobId);
 }
