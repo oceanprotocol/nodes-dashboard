@@ -1,5 +1,6 @@
 import { getApiRoute } from '@/config';
 import { CHAIN_ID } from '@/constants/chains';
+import { isInferenceNode, ON_INFERENCE_NODES } from '@/constants/nodes';
 import { USDC } from '@/constants/tokens';
 import { directNodeCommandJson } from '@/lib/direct-node-command';
 import { withTimeout } from '@/lib/with-timeout';
@@ -21,6 +22,9 @@ const PAGE_SIZE = 20;
 const OFFLINE_AFTER_MS = 6 * 60 * 60 * 1000;
 // Live nodes answer the gateway in ~1.5s, dead ones get a 404 in ~3.5s.
 const PING_TIMEOUT_MS = 5_000;
+// One page holding every row, so Ocean's own nodes can be pinned on top: `/envs` only sorts by score or
+// price and has no node-id filter (same over-fetch as use-template-envs).
+const ALL_ENVS_PAGE_SIZE = 1000;
 
 // Offline nodes keep their last benchmark score, so without this they top the "Best score" ranking.
 const isNodeOnline = (node: NodeEnvironments) => Date.now() - node.computeEnvironments.timestamp < OFFLINE_AFTER_MS;
@@ -143,20 +147,30 @@ export const RunJobEnvsProvider = ({ children }: { children: ReactNode }) => {
     }): Promise<{ envs: NodeEnvironments[]; pagination: ApiPaginationResponse } | null> => {
       setLoading(true);
       try {
-        const response = await axios.get<{
-          envs: NodeEnvironments[];
-          fallback?: boolean;
-          pagination: ApiPaginationResponse;
-        }>(getApiRoute('environments'), {
-          params: {
-            filters: JSON.stringify(buildFilterParams(filters)),
-            page: pageNumber,
-            pageSize,
-            sort,
-          },
-        });
+        const getEnvs = (page: number, size: number) =>
+          axios.get<{
+            envs: NodeEnvironments[];
+            fallback?: boolean;
+            pagination: ApiPaginationResponse;
+          }>(getApiRoute('environments'), {
+            params: {
+              filters: JSON.stringify(buildFilterParams(filters)),
+              page,
+              pageSize: size,
+              sort,
+            },
+          });
+        const [response, all] = await Promise.all([
+          getEnvs(pageNumber, pageSize),
+          operation === 'new-search' ? getEnvs(INITIAL_PAGE, ALL_ENVS_PAGE_SIZE) : null,
+        ]);
         if (response.data) {
-          const envs = await keepReachable(response.data.envs.filter(isNodeOnline));
+          // Ocean's own nodes go first, in ON_INFERENCE_NODES order, and are dropped from the pages.
+          const pinned = (all?.data.envs ?? [])
+            .filter((node) => isInferenceNode(node.id))
+            .sort((a, b) => ON_INFERENCE_NODES.indexOf(a.id) - ON_INFERENCE_NODES.indexOf(b.id));
+          const paged = response.data.envs.filter((node) => !isInferenceNode(node.id));
+          const envs = await keepReachable([...pinned, ...paged].filter(isNodeOnline));
           setFiltersUnmetFallback(response.data.fallback ?? false);
           setPaginationResponse(response.data.pagination);
           if (operation === 'load-more') {
