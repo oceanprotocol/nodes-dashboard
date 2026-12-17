@@ -12,6 +12,13 @@ const INITIAL_PAGE = 1;
 // Server page size. Consumers filter each page client-side (service-on-demand support, USDC fee), so
 // a server page can contribute zero visible rows.
 const PAGE_SIZE = 20;
+// The monitor stamps `computeEnvironments.timestamp` every time it reaches a node (every few minutes),
+// so an older snapshot means the node stopped answering. 6h outlasts the monitor's first suspension
+// (4h after 3 failed checks), so a node that just came back isn't dropped.
+const OFFLINE_AFTER_MS = 6 * 60 * 60 * 1000;
+
+// Offline nodes keep their last benchmark score, so without this they top the "Best score" ranking.
+const isNodeOnline = (node: NodeEnvironments) => Date.now() - node.computeEnvironments.timestamp < OFFLINE_AFTER_MS;
 
 export type RawFilters = {
   free?: boolean;
@@ -127,14 +134,15 @@ export const RunJobEnvsProvider = ({ children }: { children: ReactNode }) => {
           },
         });
         if (response.data) {
+          const envs = response.data.envs.filter(isNodeOnline);
           setFiltersUnmetFallback(response.data.fallback ?? false);
           setPaginationResponse(response.data.pagination);
           if (operation === 'load-more') {
-            setNodeEnvs((prev) => [...prev, ...response.data.envs]);
+            setNodeEnvs((prev) => [...prev, ...envs]);
           } else {
-            setNodeEnvs(response.data.envs);
+            setNodeEnvs(envs);
           }
-          return { envs: response.data.envs, pagination: response.data.pagination };
+          return { envs, pagination: response.data.pagination };
         }
         return null;
       } catch (error) {
