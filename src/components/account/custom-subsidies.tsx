@@ -2,6 +2,7 @@ import { BlockHeader, CreditBlock, DiscountBlock } from '@/components/account/su
 import Button from '@/components/button/button';
 import Card from '@/components/card/card';
 import LookupModal from '@/components/modal/lookup-modal';
+import { SUBSIDY_OUT_OF_FUNDS_NOTE } from '@/components/subsidy/subsidy-copy';
 import { getExplorerAddressUrl } from '@/constants/chains';
 import { USDC } from '@/constants/tokens';
 import { getProgramPayments, isOpfSubsidyProvider, loadCustomSubsidyProgram } from '@/lib/subsidy';
@@ -29,6 +30,9 @@ const getStatusChip = ({ data }: CustomSubsidy) => {
   if (!data.usage?.userAllowed) {
     return <span className="chip chipWarning">Not on list</span>;
   }
+  if (data.usage.outOfFunds) {
+    return <span className="chip chipError">Out of funds</span>;
+  }
   return <span className="chip chipSuccess">Active</span>;
 };
 
@@ -37,10 +41,13 @@ const getStatusNote = ({ data }: CustomSubsidy) => {
     return null;
   }
   if (data.usage.paused) {
-    return 'This subsidy is paused or out of funds. Jobs are charged without it.';
+    return 'This subsidy is paused. Jobs are charged without it.';
   }
   if (!data.usage.userAllowed) {
     return "Your wallet isn't on this subsidy's access list. Jobs are charged without it until it is.";
+  }
+  if (data.usage.outOfFunds) {
+    return `This subsidy is out of funds right now. Jobs are charged without it. ${SUBSIDY_OUT_OF_FUNDS_NOTE}`;
   }
   if (data.program && getProgramPayments(data.program).includes('postpaid')) {
     return "You pay this subsidy's part up front. The refund after each job comes from this contract, not from ON.";

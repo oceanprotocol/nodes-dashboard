@@ -5,6 +5,8 @@ export const SUBSIDY_STATUS_ERROR = "Couldn't load your subsidy progress.";
 
 export const SUBSIDY_STATUS_REFRESH_ERROR = "Couldn't refresh your subsidy progress. Reload the page to continue.";
 
+export const SUBSIDY_OUT_OF_FUNDS_NOTE = "Your credit isn't affected.";
+
 export const SUBSIDY_PAYMENT_COPY: Record<SubsidyPayment, { label: string; note: string; tooltip: string }> = {
   postpaid: {
     label: 'Postpaid',

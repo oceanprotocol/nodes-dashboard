@@ -9,12 +9,14 @@ export type SubsidyPaymentState =
   | 'capped'
   | 'custom_applied'
   | 'custom_not_accepted'
+  | 'custom_out_of_funds'
   | 'job_not_subsidized'
   | 'limit_reached'
   | 'load_error'
   | 'node_not_subsidized'
   | 'not_on_list'
   | 'not_signed_up'
+  | 'out_of_funds'
   | 'paused'
   | 'signup_incomplete';
 

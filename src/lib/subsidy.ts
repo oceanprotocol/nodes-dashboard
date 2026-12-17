@@ -57,9 +57,12 @@ export type SubsidyProgram = {
   providers: string[];
 };
 
+/** `outOfFunds`: every provider of this kind holds no funds, whatever allowance the wallet has left. */
 export type SubsidyUsage = {
-  discount: { remaining: number; windows: SubsidyWindow[] } | null;
-  oneTime: SubsidyAllowance | null;
+  discount: { outOfFunds: boolean; remaining: number; windows: SubsidyWindow[] } | null;
+  oneTime: (SubsidyAllowance & { outOfFunds: boolean }) | null;
+  /** The wallet has allowance left, but only in providers that hold no funds to pay it. */
+  outOfFunds: boolean;
   /** Every provider is paused or has the token disabled. */
   paused: boolean;
   /** On at least one provider's user access list. */
@@ -326,9 +329,27 @@ const loadCustomSubsidyProviders = async (payer: string): Promise<string[]> => {
   });
 };
 
+/** A balance that can't be read counts as funded. */
+const loadIsOutOfFunds = async (address: string): Promise<boolean> => {
+  try {
+    return Number(await getView(address).availableBalance(USDC.address, USDC.decimals)) <= 0;
+  } catch (error) {
+    console.error(`Failed to read the balance of subsidy provider ${address}`, error);
+    return false;
+  }
+};
+
 export const loadSubsidyUsage = async (program: SubsidyProgram, payer: string): Promise<SubsidyUsage> => {
   const readReports = (addresses: string[]) =>
-    Promise.all(addresses.map((address) => getView(address).subsidyBuckets(payer, USDC.address, USDC.decimals)));
+    Promise.all(
+      addresses.map(async (address) => {
+        const [report, outOfFunds] = await Promise.all([
+          getView(address).subsidyBuckets(payer, USDC.address, USDC.decimals),
+          loadIsOutOfFunds(address),
+        ]);
+        return { ...report, outOfFunds };
+      })
+    );
   const [oneTimeReports, discountReports] = await Promise.all([
     readReports(program.oneTime?.addresses ?? []),
     readReports(program.discount?.addresses ?? []),
@@ -336,22 +357,32 @@ export const loadSubsidyUsage = async (program: SubsidyProgram, payer: string): 
   const reports = [...oneTimeReports, ...discountReports];
   const oneTimeBuckets = oneTimeReports.flatMap((report) => report.buckets.slice(0, 1));
   const discountWindowSets = discountReports.map((report) => report.buckets.map(toWindow));
+  const discount =
+    discountReports.length > 0
+      ? {
+          outOfFunds: discountReports.every((report) => report.outOfFunds),
+          remaining: sum(discountWindowSets.map(minRemaining)),
+          windows: mergeWindows(discountWindowSets),
+        }
+      : null;
+  const oneTime =
+    oneTimeBuckets.length > 0
+      ? {
+          limit: sum(oneTimeBuckets.map((bucket) => Number(bucket.limit))),
+          outOfFunds: oneTimeReports.every((report) => report.outOfFunds),
+          remaining: sum(oneTimeBuckets.map((bucket) => Number(bucket.remaining))),
+          used: sum(oneTimeBuckets.map((bucket) => Number(bucket.used))),
+        }
+      : null;
+  const providerRemaining = [
+    ...oneTimeReports.map((report) => Number(report.buckets[0]?.remaining ?? 0)),
+    ...discountWindowSets.map(minRemaining),
+  ];
+  const drawable = reports.filter((_, index) => providerRemaining[index] > 0);
   return {
-    discount:
-      discountReports.length > 0
-        ? {
-            remaining: sum(discountWindowSets.map(minRemaining)),
-            windows: mergeWindows(discountWindowSets),
-          }
-        : null,
-    oneTime:
-      oneTimeBuckets.length > 0
-        ? {
-            limit: sum(oneTimeBuckets.map((bucket) => Number(bucket.limit))),
-            remaining: sum(oneTimeBuckets.map((bucket) => Number(bucket.remaining))),
-            used: sum(oneTimeBuckets.map((bucket) => Number(bucket.used))),
-          }
-        : null,
+    discount,
+    oneTime,
+    outOfFunds: drawable.length > 0 && drawable.every((report) => report.outOfFunds),
     paused: reports.length > 0 && reports.every((report) => report.paused || !report.tokenEnabled),
     userAllowed: reports.some((report) => report.userAllowed),
   };
@@ -494,14 +525,17 @@ export const quoteSubsidy = async ({
   };
 
   const paymentList = await Promise.all(
-    [...custom, ...programProviders].map(async (address) => ({
-      address,
-      payment: await withCustomFallback(address, () => loadSubsidyPayment(address)),
-    }))
+    [...custom, ...programProviders].map(async (address) => {
+      const [payment, outOfFunds] = await Promise.all([
+        withCustomFallback(address, () => loadSubsidyPayment(address)),
+        loadIsOutOfFunds(address),
+      ]);
+      return { address, outOfFunds, payment };
+    })
   );
   const payments: Record<string, SubsidyPayment> = {};
-  for (const { address, payment } of paymentList) {
-    if (payment) {
+  for (const { address, outOfFunds, payment } of paymentList) {
+    if (payment && !outOfFunds) {
       payments[address] = payment;
     }
   }
