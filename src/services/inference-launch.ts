@@ -36,7 +36,7 @@ import { ComputeResourceRequest, grantableAmount, ServiceRestartParams, ServiceS
  * serving a single HF model, listening on port 8000.
  */
 export const VLLM_IMAGE = 'vllm/vllm-openai';
-export const VLLM_TAG = process.env.NEXT_PUBLIC_VLLM_TAG ?? 'v0.35.0';
+export const VLLM_TAG = process.env.NEXT_PUBLIC_VLLM_TAG ?? 'v0.28.0';
 
 /**
  * NCCL's own log level, sent as container env. INFO by default, and deliberately so: a multi-GPU
