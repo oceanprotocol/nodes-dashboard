@@ -6,19 +6,21 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url));
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // Upstream bug: Next 16 vendors @vercel/nft 0.27.1, which predates support
-  // for the `module-sync` exports condition (added in nft 0.30.0). These
-  // get-intrinsic helpers point `module-sync` at a separate `require.mjs`;
-  // nft traces only `index.js`, but Node >= 22.10 (we run 24) resolves the
-  // CJS require to `require.mjs` at runtime. Vercel ships only traced files,
-  // so the un-traced `require.mjs` is missing -> MODULE_NOT_FOUND.
-  // Remove this once a Next release bundles nft >= 0.30.0.
-  // See https://github.com/vercel/next.js/issues/90567
+  // Vercel ships only files traced by @vercel/nft, which mis-traces packages
+  // using the `module-sync` exports condition -> MODULE_NOT_FOUND at runtime.
+  // - get-intrinsic helpers: `module-sync` points at an un-traced `require.mjs`
+  //   (https://github.com/vercel/next.js/issues/90567).
+  // - interface-store and friends: `module-sync` points at `./src/index.js`,
+  //   which is not published, so their `dist` entry is never traced.
   outputFileTracingIncludes: {
     '/**/*': [
       './node_modules/async-function/**/*',
       './node_modules/async-generator-function/**/*',
       './node_modules/generator-function/**/*',
+      './node_modules/interface-store/**/*',
+      './node_modules/interface-datastore/**/*',
+      './node_modules/datastore-core/**/*',
+      './node_modules/@libp2p/websockets/**/*',
       './public/disposable-email-blacklist.conf',
     ],
   },
