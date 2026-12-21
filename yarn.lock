@@ -2754,22 +2754,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@fortawesome/fontawesome-common-types@npm:7.3.1, @fortawesome/fontawesome-common-types@npm:^7.2.0":
-  version: 7.3.1
-  resolution: "@fortawesome/fontawesome-common-types@npm:7.3.1"
-  checksum: 10c0/f443a0109773e57ceab3c35021c4f26baf8c29afc79efbea2324bcd9f7dd326f5ac415e46ead17eaf6e935bc23fce83993d4211a4cff375c19100ee65ea9e5cc
-  languageName: node
-  linkType: hard
-
-"@fortawesome/fontawesome-svg-core@npm:^7.2.0":
-  version: 7.3.1
-  resolution: "@fortawesome/fontawesome-svg-core@npm:7.3.1"
-  dependencies:
-    "@fortawesome/fontawesome-common-types": "npm:7.3.1"
-  checksum: 10c0/07c84a5751999d13d875f63e059ec2b0ab6dbed9cfe363fe8a870fd64e045c049367ae55bdee18973b38255967593d6eef403170a1e70cf4400de8216a932654
-  languageName: node
-  linkType: hard
-
 "@fractalwagmi/popup-connection@npm:^1.0.18":
   version: 1.1.1
   resolution: "@fractalwagmi/popup-connection@npm:1.1.1"
@@ -2815,49 +2799,25 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@gitbook/api@npm:0.181.0":
-  version: 0.181.0
-  resolution: "@gitbook/api@npm:0.181.0"
+"@gitbook/api@npm:0.215.0":
+  version: 0.215.0
+  resolution: "@gitbook/api@npm:0.215.0"
   dependencies:
     event-iterator: "npm:^2.0.0"
     eventsource-parser: "npm:^3.0.0"
-  checksum: 10c0/6635f9a66ad870cf3c2577e192c666ee63f04660e02f1cfeed29ede508b68af869dcc75bc63285d3fc4f68692a00ccbe14e910aa6952e115fe9070cc05f15917
+  checksum: 10c0/61428fbbc42cb36c0114f6cb55cd9dd96609b48bea26a43c4a98a97688447ce186042dc80999c24dbf3bd0b7e1ebf56674a228d6b08f465fb370f3d52a89a2e1
   languageName: node
   linkType: hard
 
-"@gitbook/embed@npm:^0.5.1":
-  version: 0.5.1
-  resolution: "@gitbook/embed@npm:0.5.1"
+"@gitbook/embed@npm:^0.8.0":
+  version: 0.8.0
+  resolution: "@gitbook/embed@npm:0.8.0"
   dependencies:
-    "@gitbook/api": "npm:0.181.0"
-    "@gitbook/icons": "npm:"
+    "@gitbook/api": "npm:0.215.0"
     bidc: "npm:^0.0.2"
   peerDependencies:
     react: "*"
-  checksum: 10c0/b2a8c0c68e8341f20a0f1a399a9367bc0725c7fd305c16d52568f1d3dcd7972083aed9c0bf4759e15ff0d638efd5d79dbeee0887d1cb2fd40130c1c6a87fc196
-  languageName: node
-  linkType: hard
-
-"@gitbook/fontawesome-pro@npm:1.0.23":
-  version: 1.0.23
-  resolution: "@gitbook/fontawesome-pro@npm:1.0.23"
-  dependencies:
-    "@fortawesome/fontawesome-common-types": "npm:^7.2.0"
-  checksum: 10c0/cdc671aa9ce32c6a6144929cdffd1918c40afdb761df190c336300ba2257092e07a7afeab3721a22c5d39c1406016083fa6fcde6f51076a5f25224c4f53aba51
-  languageName: node
-  linkType: hard
-
-"@gitbook/icons@npm:":
-  version: 0.5.0
-  resolution: "@gitbook/icons@npm:0.5.0"
-  dependencies:
-    "@fortawesome/fontawesome-svg-core": "npm:^7.2.0"
-    "@gitbook/fontawesome-pro": "npm:1.0.23"
-  peerDependencies:
-    react: "*"
-  bin:
-    gitbook-icons: bin/gitbook-icons.js
-  checksum: 10c0/78f4aea60cb7f4786c41d95b2002525da5bdc44638a21052326beebb779d7f65a38b52d8dd06691682218449eb81f6cf72808a89b19455d59b369b96cb6c2c8b
+  checksum: 10c0/64ba3969e8ca247583cadbcc23ae10be96b37ad38c0e2e73b3d9efb9dc1ebf9429e25439017f9ffa5c28f59a582b7a9d1780799cb0564cb53de93f7f4f7b4fb4
   languageName: node
   linkType: hard
 
@@ -18633,7 +18593,7 @@ __metadata:
     "@chainsafe/libp2p-yamux": "npm:^8.0.1"
     "@emotion/react": "npm:^11.14.0"
     "@emotion/styled": "npm:^11.14.1"
-    "@gitbook/embed": "npm:^0.5.1"
+    "@gitbook/embed": "npm:^0.8.0"
     "@google/generative-ai": "npm:^0.24.1"
     "@mui/icons-material": "npm:^7.3.6"
     "@mui/material": "npm:^7.3.6"
