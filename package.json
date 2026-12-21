@@ -62,7 +62,7 @@
     "react": "^18",
     "react-dom": "^18",
     "react-toastify": "^11.0.5",
-    "recharts": "^3.3.0",
+    "recharts": "^3.11.3",
     "unique-names-generator": "^4.7.1",
     "wagmi": "^2.19.5",
     "yup": "^1.7.1"
