@@ -23,7 +23,7 @@
     "@emotion/styled": "^11.14.1",
     "@gitbook/embed": "^0.5.1",
     "@google/generative-ai": "^0.24.1",
-    "@mui/icons-material": "^7.3.6",
+    "@mui/icons-material": "^9.6.0",
     "@mui/material": "^7.3.6",
     "@mui/x-data-grid": "^8.14.1",
     "@multiformats/multiaddr": "^13.0.1",
