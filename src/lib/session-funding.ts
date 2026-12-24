@@ -6,6 +6,7 @@ import {
   parseEventLogs,
   parseUnits,
   type Address,
+  type Hash,
   type TransactionReceipt,
 } from 'viem';
 
@@ -17,12 +18,17 @@ export type SessionFunding = {
   close: () => void;
 };
 
-export type FundingFrame = HTMLIFrameElement & { funding?: SessionFunding };
+export type FundingFrame = HTMLIFrameElement & { funding?: SessionFunding; checkingSubsidy?: boolean };
 
 // Ocean has already rounded the required deposit up and the wallet balance down.
 // Subtract in token units so a floating-point remainder never adds a micro-USDC.
 export function missingUnits(deposit: number, balance: number, decimals: number) {
   return parseUnits(deposit.toFixed(decimals), decimals) - parseUnits(balance.toFixed(decimals), decimals);
+}
+
+// Switching Ocean's own injected wallet off Base would disconnect the payment screen.
+export function canFundExternally(consumer: Address, external?: Address) {
+  return !!external && !isAddressEqual(external, consumer);
 }
 
 export function transferToConsumer(token: Address, consumer: Address, amount: bigint) {
@@ -37,7 +43,7 @@ export async function confirmTopup(
   funding: SessionFunding,
   token: Address,
   hash: string,
-  readReceipt: (hash: Address) => Promise<Pick<TransactionReceipt, 'status' | 'transactionHash' | 'logs'>>
+  readReceipt: (hash: Hash) => Promise<Pick<TransactionReceipt, 'status' | 'transactionHash' | 'logs'>>
 ) {
   if (!isHash(hash)) throw new Error('Waiting for the Base transaction hash.');
   const receipt = await readReceipt(hash);

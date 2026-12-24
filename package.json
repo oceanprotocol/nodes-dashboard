@@ -94,6 +94,7 @@
     "uuid": "^8.3.2",
     "@reown/appkit-wallet": "1.7.8",
     "@solana/errors": "6.10.0",
+    "@spicenet-io/spiceflow-ui/@spicenet-io/spiceflow-core": "0.11.0-private-rpc.1",
     "main-event": "^1.0.5",
     "@privy-io/react-auth": "3.53.1"
   }

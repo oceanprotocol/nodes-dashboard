@@ -9017,12 +9017,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@spicenet-io/spiceflow-core@npm:0.10.3":
-  version: 0.10.3
-  resolution: "@spicenet-io/spiceflow-core@npm:0.10.3"
+"@spicenet-io/spiceflow-core@npm:0.11.0-private-rpc.1":
+  version: 0.11.0-private-rpc.1
+  resolution: "@spicenet-io/spiceflow-core@npm:0.11.0-private-rpc.1"
   peerDependencies:
     viem: ^2.13.9
-  checksum: 10c0/76ff23f4167bc89305e3d0790e8e1914bda4e4b5eed6a23003655d9ce5f3d81d5c7de1ff1d62ce7b87b18e2e5433ba1d6c70e5f32c819e7afdc3038a42d829ed
+  checksum: 10c0/6e4af8e685a67c7cad7c6fd59d264d821501c54e0239821e807763f4dfae97b2241e848c5012a8fb598221ce55c28784a1f036735c39b5a94610d4a493381e79
   languageName: node
   linkType: hard
 

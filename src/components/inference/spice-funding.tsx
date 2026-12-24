@@ -2,21 +2,22 @@ import Button from '@/components/button/button';
 import { BASE_CHAIN_ID } from '@/constants/chains';
 import { USDC } from '@/constants/tokens';
 import { getRpc } from '@/lib/constants';
-import { confirmTopup, transferToConsumer, type SessionFunding } from '@/lib/session-funding';
+import { canFundExternally, confirmTopup, transferToConsumer, type SessionFunding } from '@/lib/session-funding';
 import { getEmbeddedConnectedWallet, PrivyProvider, usePrivy, useWallets } from '@privy-io/react-auth';
-import { getChainConfig, getChainIdsByNetwork, SpiceFlowProvider, SpiceSupply } from '@spicenet-io/spiceflow-ui';
+import {
+  getChainConfig,
+  getChainIdsByNetwork,
+  SpiceFlowProvider,
+  SpiceSupply,
+  useSpiceAccount,
+} from '@spicenet-io/spiceflow-ui';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createPublicClient, formatUnits, getAddress, http, isAddressEqual } from 'viem';
-import { arbitrum, base, citrea, mainnet } from 'viem/chains';
+import { base } from 'viem/chains';
 import { createConfig, WagmiProvider } from 'wagmi';
 
 const usdc = { ...USDC, address: getAddress(USDC.address), chainId: BASE_CHAIN_ID };
-const rpcOverrides: Record<number, string> = {
-  [BASE_CHAIN_ID]: getRpc(),
-  [mainnet.id]: mainnet.rpcUrls.default.http[0],
-  [arbitrum.id]: arbitrum.rpcUrls.default.http[0],
-  [citrea.id]: citrea.rpcUrls.default.http[0],
-};
+const rpcOverrides: Record<number, string> = { [BASE_CHAIN_ID]: getRpc() };
 const chainIds = getChainIdsByNetwork('mainnet');
 const sources = chainIds.filter((id) => id !== BASE_CHAIN_ID);
 const chains = chainIds.map((id) => {
@@ -36,6 +37,8 @@ function WalletTopup({ funding }: { funding: SessionFunding }) {
   const { ready, authenticated, login } = usePrivy();
   const { wallets, ready: walletsReady } = useWallets();
   const { amount, consumer, close } = funding;
+  const { externalAddress } = useSpiceAccount();
+  const separateWallet = canFundExternally(consumer, externalAddress);
   const paymentAmount = formatUnits(amount, USDC.decimals);
 
   if (!ready) return <p role="status">Connecting to Spice Flow…</p>;
@@ -60,6 +63,7 @@ function WalletTopup({ funding }: { funding: SessionFunding }) {
       subtitle={
         <span style={{ overflowWrap: 'anywhere' }}>
           Receive {paymentAmount} USDC on Base in {consumer}. Pay for the session separately in Ocean.
+          {!separateWallet && ' Keep your Ocean wallet on Base. Use your Spicenet balance or another wallet.'}
         </span>
       }
       actionLabel="Confirm top-up"
@@ -70,7 +74,7 @@ function WalletTopup({ funding }: { funding: SessionFunding }) {
       sourceChains={sources}
       recipient={consumer}
       includeCrossChainEmbeddedAssets
-      includeExternalWalletAssets
+      includeExternalWalletAssets={separateWallet}
       buildActionCalls={(raw, context) => {
         if (
           raw !== amount ||
@@ -81,10 +85,19 @@ function WalletTopup({ funding }: { funding: SessionFunding }) {
           throw new Error('Review the updated top-up.');
         return [transferToConsumer(usdc.address, consumer, raw)];
       }}
-      beforeSubmit={funding.beforeSubmit}
+      beforeSubmit={async ({ selectedAsset }) => {
+        const asset = selectedAsset?.asset;
+        if (!asset || (asset.location === 'external' && !canFundExternally(consumer, asset.owner))) {
+          throw new Error('Choose a funding wallet separate from your Ocean wallet.');
+        }
+        await funding.beforeSubmit();
+      }}
       onClose={close}
       onSuccess={(hash) =>
-        confirmTopup(funding, usdc.address, hash, (hash) => client.waitForTransactionReceipt({ hash, timeout: 60000 }))
+        confirmTopup(funding, usdc.address, hash, async (txHash) => {
+          if ((await client.getChainId()) !== BASE_CHAIN_ID) throw new Error('Cannot confirm the top-up outside Base.');
+          return client.waitForTransactionReceipt({ hash: txHash, checkReplacement: false, timeout: 60000 });
+        })
       }
     />
   );

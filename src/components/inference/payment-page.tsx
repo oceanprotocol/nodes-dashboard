@@ -1701,9 +1701,11 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
                       totalCost={totalCost}
                       walletBalance={walletBalance ?? 0}
                       walletTopup={
-                        paymentInfoReady && !isSubsidyQuoting && !needsWorkloadCheck && !launching && (
+                        paymentInfoReady && !needsWorkloadCheck && !launching && (
                           <SessionTopup
+                            key={`${account.address}:${selectedEnv.nodeInfo.id}:${payerCost}:${walletBalance}:${escrowBalance}`}
                             consumer={account.address}
+                            checkingSubsidy={isSubsidyQuoting}
                             loadPaymentInfo={loadPaymentInfo}
                             payerCost={payerCost}
                             escrowBalance={escrowBalance}

@@ -9,13 +9,21 @@ import { isAddress } from 'viem';
 
 type Props = {
   consumer: string;
+  checkingSubsidy: boolean;
   payerCost: number;
   walletBalance: number;
   escrowBalance: number;
   loadPaymentInfo: () => Promise<PaymentInfoSnapshot | null>;
 };
 
-export default function SessionTopup({ consumer, payerCost, walletBalance, escrowBalance, loadPaymentInfo }: Props) {
+export default function SessionTopup({
+  consumer,
+  checkingSubsidy,
+  payerCost,
+  walletBalance,
+  escrowBalance,
+  loadPaymentInfo,
+}: Props) {
   const [open, setOpen] = useState(false);
   // Privy stores its session per origin. A second React tree alone would share Ocean's session.
   if (
@@ -31,18 +39,21 @@ export default function SessionTopup({ consumer, payerCost, walletBalance, escro
     return missingUnits(depositAmount, snapshot.walletBalance, USDC.decimals);
   };
   const amount = shortfall({ walletBalance, escrowBalance, authorizations: null });
-  if (amount <= BigInt(0)) return null;
+  if (amount <= BigInt(0) || (checkingSubsidy && !open)) return null;
 
   const close = () => setOpen(false);
   const attach = (frame: FundingFrame | null) => {
     if (!frame) return;
+    // The frame outlives background subsidy reads. Check the latest state at confirmation.
+    frame.checkingSubsidy = checkingSubsidy;
     frame.funding = {
       amount,
       consumer,
       close,
       beforeSubmit: async () => {
+        if (!frame.isConnected || frame.checkingSubsidy) throw new Error('Wait for the subsidy check to finish.');
         const fresh = await loadPaymentInfo();
-        if (!frame.isConnected || !fresh || shortfall(fresh) !== amount) {
+        if (!frame.isConnected || frame.checkingSubsidy || !fresh || shortfall(fresh) !== amount) {
           throw new Error('Your funding details changed. Review the current shortfall.');
         }
       },
@@ -62,14 +73,14 @@ export default function SessionTopup({ consumer, payerCost, walletBalance, escro
         Top up from another chain
       </button>
       {open && (
-        <dialog className={styles.fundingDialog} ref={(dialog) => dialog?.showModal()} onCancel={close}>
-          <iframe
-            {...{ credentialless: '' }}
-            key={`${consumer}:${payerCost}:${amount}`}
-            ref={attach}
-            title="Top up with Spice Flow"
-            src="/inference/funding"
-          />
+        <dialog
+          className={styles.fundingDialog}
+          ref={(dialog) => {
+            if (dialog && !dialog.open) dialog.showModal();
+          }}
+          onCancel={close}
+        >
+          <iframe {...{ credentialless: '' }} ref={attach} title="Top up with Spice Flow" src="/inference/funding" />
           <button type="button" onClick={close}>
             Close
           </button>

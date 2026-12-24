@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeFunctionData, encodeEventTopics, erc20Abi, numberToHex } from 'viem';
-import { confirmTopup, missingUnits, transferToConsumer } from '../src/lib/session-funding.ts';
+import { canFundExternally, confirmTopup, missingUnits, transferToConsumer } from '../src/lib/session-funding.ts';
 
 const token = '0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913';
 const consumer = '0x1111111111111111111111111111111111111111';
@@ -29,6 +29,12 @@ test('the post-credit deposit minus wallet funds is exact, including a single mi
   assert.ok(missingUnits(0.9, 1, 6) < 0n);
 });
 
+test('only a separate external wallet can switch to the funding network', () => {
+  assert.equal(canFundExternally(consumer, consumer), false);
+  assert.equal(canFundExternally(consumer, undefined), false);
+  assert.equal(canFundExternally(consumer, executor), true);
+});
+
 test('the only destination call is the exact USDC transfer to the Ocean account', () => {
   const { to, value, data } = transferToConsumer(token, consumer, amount);
   assert.equal(to, token);
@@ -51,14 +57,26 @@ test('reverted, unrelated, removed and incorrect transfers cannot refresh the wa
     { logs: [{ ...transfer(), removed: true }] },
     { logs: [{ ...transfer(), data: numberToHex(amount - 1n, { size: 32 }) }] },
   ]) {
-    await assert.rejects(confirmTopup(funding, token, hash, async () => ({ ...receipt, ...changes })), /verify/);
+    await assert.rejects(
+      confirmTopup(funding, token, hash, async () => ({ ...receipt, ...changes })),
+      /verify/
+    );
   }
-  await assert.rejects(confirmTopup(funding, token, 'action-id', () => assert.fail('unexpected RPC')), /hash/);
+  await assert.rejects(
+    confirmTopup(funding, token, 'action-id', () => assert.fail('unexpected RPC')),
+    /hash/
+  );
 });
 
 test('waits for a verified receipt and a fresh Ocean balance, propagating refresh failure for SDK retry', async () => {
   let refreshed = false;
-  const funding = { consumer, amount, onArrived: async () => { throw new Error('unavailable'); } };
+  const funding = {
+    consumer,
+    amount,
+    onArrived: async () => {
+      throw new Error('unavailable');
+    },
+  };
   const readReceipt = async (requested) => {
     assert.equal(requested, hash);
     return receipt;
