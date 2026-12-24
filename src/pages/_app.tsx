@@ -85,7 +85,7 @@ const muiTheme = createTheme({
   },
 });
 
-export default function DashboardApp({ Component, pageProps }: AppProps) {
+export default function DashboardApp({ Component, pageProps, router }: AppProps) {
   const queryClientRef = useRef<QueryClient>();
   if (!queryClientRef.current) {
     queryClientRef.current = new QueryClient();
@@ -95,6 +95,9 @@ export default function DashboardApp({ Component, pageProps }: AppProps) {
     const html = document.documentElement;
     html.classList.add(inter.variable, plusJakartaSans.variable);
   }, []);
+
+  // The isolated funding frame has its own sign-in. Never initialize Ocean's wallet inside it.
+  if (router.pathname === '/inference/funding') return <Component {...pageProps} />;
 
   return (
     <main className={cx(inter.variable, plusJakartaSans.variable)}>

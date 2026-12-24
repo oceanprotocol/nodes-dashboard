@@ -27,6 +27,7 @@ type PaymentSummaryProps = {
   topupSource: 'run_job' | 'inference';
   totalCost: number;
   walletBalance: number;
+  walletTopup?: React.ReactNode;
   /** What the job runs, for the node's subsidy rules. `undefined` while it loads, `null` when it can't be known. */
   workload: SubsidyWorkload | null | undefined;
 };
@@ -74,6 +75,7 @@ const PaymentSummary = ({
   topupSource,
   totalCost,
   walletBalance,
+  walletTopup,
   workload,
 }: PaymentSummaryProps) => {
   // Re-reading payment info once the USDC lands clears the shortfall and unblocks the pay button.
@@ -232,7 +234,12 @@ const PaymentSummary = ({
 
         {/* Wallet balance closes the ledger in both states — the limits above it expand in place. */}
         <SummaryRow
-          action={walletAction}
+          action={
+            <>
+              {walletAction}
+              {insufficientWallet && !waitingForUsdc && !isToppingUp && walletTopup}
+            </>
+          }
           error={insufficientWallet}
           label="Available in wallet"
           muted={!insufficientWallet}

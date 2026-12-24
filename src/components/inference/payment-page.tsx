@@ -12,6 +12,7 @@ import InferenceModelList, { ServiceModel } from '@/components/inference/inferen
 import InferenceNavigation from '@/components/inference/inference-navigation';
 import InferenceStepper from '@/components/inference/inference-stepper';
 import ServicePasswordInput from '@/components/inference/service-password-input';
+import SessionTopup from '@/components/inference/session-topup';
 import TemplateSummary from '@/components/inference/template-summary';
 import PaymentSummary from '@/components/run-job/payment-summary';
 import SectionTitle from '@/components/section-title/section-title';
@@ -1699,6 +1700,17 @@ const PaymentPage: React.FC<{ flowType: InferenceFlowType }> = ({ flowType }) =>
                       topupSource="inference"
                       totalCost={totalCost}
                       walletBalance={walletBalance ?? 0}
+                      walletTopup={
+                        paymentInfoReady && !isSubsidyQuoting && !needsWorkloadCheck && !launching && (
+                          <SessionTopup
+                            consumer={account.address}
+                            loadPaymentInfo={loadPaymentInfo}
+                            payerCost={payerCost}
+                            escrowBalance={escrowBalance}
+                            walletBalance={walletBalance}
+                          />
+                        )
+                      }
                       workload={subsidyWorkload}
                     />
                   )
