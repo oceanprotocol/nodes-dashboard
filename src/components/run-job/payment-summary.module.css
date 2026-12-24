@@ -321,3 +321,32 @@
   padding: 0 0 2px;
   text-align: right;
 }
+
+.fundingDialog {
+  background: var(--background-modal);
+  border: none;
+  border-radius: 16px;
+  color: var(--text-primary);
+  padding: 0;
+  text-align: center;
+  width: min(100%, 520px);
+
+  &::backdrop {
+    background: rgb(0 0 0 / 55%);
+  }
+
+  iframe {
+    border: none;
+    display: block;
+    height: min(78dvh, 690px);
+    width: 100%;
+  }
+
+  button {
+    background: none;
+    border: none;
+    color: var(--accent1);
+    cursor: pointer;
+    padding: 12px;
+  }
+}
