@@ -25,11 +25,11 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
 
   const loadBalances = useCallback(async () => {
     const read = ++latestRead.current;
+    setSnapshot(undefined);
     setZeroNativeOwner(undefined);
     setFailedOwner(undefined);
     if (!ocean || !account?.address) {
       setLoading(false);
-      setSnapshot(undefined);
       return;
     }
 
@@ -42,18 +42,32 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
         alchemyClient.core.getBalance(account.address),
         erc20Addresses.length > 0
           ? alchemyClient.core.getTokenBalances(account.address, erc20Addresses)
-          : Promise.resolve({ tokenBalances: [] }),
+          : Promise.resolve({ address: account.address, tokenBalances: [] }),
       ]);
 
       if (read !== latestRead.current) return;
-      const erc20ByAddress = new Map(
-        (erc20Data.tokenBalances ?? []).map((tb) => [tb.contractAddress.toLowerCase(), tb.tokenBalance])
-      );
+      if (erc20Data.address.toLowerCase() !== account.address.toLowerCase()) {
+        throw new Error('Token balance response belongs to a different wallet');
+      }
+
+      // Alchemy can resolve a batch with a failed entry. Only publish a complete snapshot.
+      const erc20ByAddress = new Map<string, string>();
+      for (const { contractAddress, tokenBalance, error } of erc20Data.tokenBalances) {
+        const key = contractAddress.toLowerCase();
+        if (
+          error != null ||
+          erc20ByAddress.has(key) ||
+          typeof tokenBalance !== 'string' ||
+          !/^0x[0-9a-f]{1,64}$/i.test(tokenBalance)
+        ) {
+          throw new Error('Invalid token balance response');
+        }
+        erc20ByAddress.set(key, tokenBalance);
+      }
 
       const walletBalances: NodeBalance[] = displayTokens.map(([symbol, token]) => {
-        const rawBalance = token.isNative
-          ? nativeBalance.toString()
-          : (erc20ByAddress.get(token.address.toLowerCase()) ?? '0x0');
+        const rawBalance = token.isNative ? nativeBalance.toString() : erc20ByAddress.get(token.address.toLowerCase());
+        if (rawBalance === undefined) throw new Error('Missing token balance');
         const amount = Number(OceanProvider.denominateNumber(BigInt(rawBalance).toString(), token.decimals));
 
         return {

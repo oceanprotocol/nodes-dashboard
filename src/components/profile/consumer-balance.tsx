@@ -114,7 +114,7 @@ const ConsumerBalance = () => {
             </div>
           ))
         ) : (
-          <div className={styles.emptyState}>No tokens found</div>
+          <div className={styles.emptyState}>{balanceReadFailed ? 'Balances unavailable' : 'No tokens found'}</div>
         )}
       </div>
 
