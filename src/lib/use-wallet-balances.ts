@@ -3,11 +3,12 @@ import { alchemyClient } from '@/lib/alchemy-client';
 import { OceanProvider } from '@/lib/ocean-provider';
 import { useOceanAccount } from '@/lib/use-ocean-account';
 import { NodeBalance } from '@/types/nodes';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'react-toastify';
 
 export interface UseWalletBalancesReturn {
   balances: NodeBalance[];
+  hasZeroNativeBalance: boolean;
   loading: boolean;
   refetch: () => Promise<void>;
 }
@@ -17,9 +18,14 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
 
   const [balances, setBalances] = useState<NodeBalance[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
+  const [zeroNativeOwner, setZeroNativeOwner] = useState<string>();
+  const latestRead = useRef(0);
 
   const loadBalances = useCallback(async () => {
+    const read = ++latestRead.current;
+    setZeroNativeOwner(undefined);
     if (!ocean || !account?.address) {
+      setLoading(false);
       setBalances([]);
       return;
     }
@@ -36,6 +42,7 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
           : Promise.resolve({ tokenBalances: [] }),
       ]);
 
+      if (read !== latestRead.current) return;
       const erc20ByAddress = new Map(
         (erc20Data.tokenBalances ?? []).map((tb) => [tb.contractAddress.toLowerCase(), tb.tokenBalance])
       );
@@ -55,11 +62,14 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
       });
 
       setBalances(walletBalances);
+      // Check raw wei. Even a positive balance can round to zero for display.
+      if (nativeBalance.toString() === '0') setZeroNativeOwner(account.address);
     } catch (error) {
+      if (read !== latestRead.current) return;
       toast.error('Error loading wallet balances');
       console.error('Error loading wallet balances:', error);
     } finally {
-      setLoading(false);
+      if (read === latestRead.current) setLoading(false);
     }
   }, [ocean, account?.address]);
 
@@ -69,6 +79,7 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
 
   return {
     balances,
+    hasZeroNativeBalance: !!account?.address && account.address === zeroNativeOwner,
     loading,
     refetch: loadBalances,
   };

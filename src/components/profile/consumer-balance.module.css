@@ -18,6 +18,24 @@
   margin: 0;
 }
 
+.gasHelp {
+  font-size: 14px;
+  line-height: 1.5;
+
+  summary {
+    cursor: pointer;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: underline;
+  }
+
+  .headerActions {
+    margin-bottom: 12px;
+  }
+}
+
 .balanceList {
   display: flex;
   flex-direction: column;

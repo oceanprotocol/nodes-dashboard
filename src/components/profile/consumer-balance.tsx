@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react';
 import Button from '@/components/button/button';
 import Card from '@/components/card/card';
 import TransferModal from '@/components/profile/transfer-modal';
-import { getExplorerUrl } from '@/constants/chains';
+import { BASE_CHAIN_ID, CHAIN_ID, getExplorerUrl } from '@/constants/chains';
+import { isUsdc } from '@/constants/tokens';
 import { useOceanAccount } from '@/lib/use-ocean-account';
 import { useTransferHistory } from '@/lib/use-transfer-history';
 import { DEFAULT_TOPUP_EUR, useCardTopup } from '@/lib/use-usdc-topup';
@@ -26,8 +27,8 @@ const copyToClipboard = (text: string) => {
 const PAGE_SIZE = 5;
 
 const ConsumerBalance = () => {
-  const { account, ocean } = useOceanAccount();
-  const { balances, loading: loadingBalances, refetch: refetchBalances } = useWalletBalances();
+  const { account, ocean, user } = useOceanAccount();
+  const { balances, hasZeroNativeBalance, loading: loadingBalances, refetch: refetchBalances } = useWalletBalances();
   const { transfers, loading: loadingHistory, refetch: refetchHistory } = useTransferHistory();
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -47,6 +48,17 @@ const ConsumerBalance = () => {
   }, []);
 
   const isConnected = mounted && !!ocean;
+  const showGasHelp =
+    process.env.NEXT_PUBLIC_BASE_GAS_BRIDGE === 'bitpont' &&
+    CHAIN_ID === BASE_CHAIN_ID &&
+    isConnected &&
+    account.isConnected &&
+    user?.type === 'eoa' &&
+    user.address === account.address &&
+    !loadingBalances &&
+    !isTransferModalOpen &&
+    hasZeroNativeBalance &&
+    balances.some((balance) => isUsdc(balance.address) && balance.amount > 0);
 
   const explorerUrl = getExplorerUrl();
 
@@ -99,6 +111,35 @@ const ConsumerBalance = () => {
           <div className={styles.emptyState}>No tokens found</div>
         )}
       </div>
+
+      {showGasHelp && (
+        <details className={styles.gasHelp} key={account.address}>
+          <summary>Have USDC but no ETH for Base gas?</summary>
+          <p>
+            Send ETH to this wallet on Base or bridge USDC from another network using Bitpont. You need gas on the
+            sending network. Check the recipient, fees and minimum ETH before confirming in the new tab.
+          </p>
+          <div className={styles.headerActions}>
+            <a
+              href="https://www.bitpont.com/bridge/polygon/usdc/base/eth/#bridgeTicket"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Polygon USDC to Base ETH
+            </a>
+            <a
+              href="https://www.bitpont.com/bridge/arbitrum/usdc/base/eth/#bridgeTicket"
+              rel="noopener noreferrer"
+              target="_blank"
+            >
+              Arbitrum USDC to Base ETH
+            </a>
+          </div>
+          <Button color="accent1" onClick={() => refetchBalances()} size="sm" type="button" variant="outlined">
+            Refresh balance
+          </Button>
+        </details>
+      )}
 
       {isConnected && (
         <div className={styles.historySection}>
