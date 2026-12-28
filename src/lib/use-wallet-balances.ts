@@ -9,6 +9,7 @@ import { toast } from 'react-toastify';
 export interface UseWalletBalancesReturn {
   balances: NodeBalance[];
   hasZeroNativeBalance: boolean;
+  balanceReadFailed: boolean;
   loading: boolean;
   refetch: () => Promise<void>;
 }
@@ -19,11 +20,13 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
   const [balances, setBalances] = useState<NodeBalance[]>([]);
   const [loading, setLoading] = useState<boolean>(false);
   const [zeroNativeOwner, setZeroNativeOwner] = useState<string>();
+  const [failedOwner, setFailedOwner] = useState<string>();
   const latestRead = useRef(0);
 
   const loadBalances = useCallback(async () => {
     const read = ++latestRead.current;
     setZeroNativeOwner(undefined);
+    setFailedOwner(undefined);
     if (!ocean || !account?.address) {
       setLoading(false);
       setBalances([]);
@@ -66,6 +69,7 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
       if (nativeBalance.toString() === '0') setZeroNativeOwner(account.address);
     } catch (error) {
       if (read !== latestRead.current) return;
+      setFailedOwner(account.address);
       toast.error('Error loading wallet balances');
       console.error('Error loading wallet balances:', error);
     } finally {
@@ -80,6 +84,7 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
   return {
     balances,
     hasZeroNativeBalance: !!account?.address && account.address === zeroNativeOwner,
+    balanceReadFailed: !!account?.address && account.address === failedOwner,
     loading,
     refetch: loadBalances,
   };

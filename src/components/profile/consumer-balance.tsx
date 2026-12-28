@@ -28,7 +28,13 @@ const PAGE_SIZE = 5;
 
 const ConsumerBalance = () => {
   const { account, ocean, user } = useOceanAccount();
-  const { balances, hasZeroNativeBalance, loading: loadingBalances, refetch: refetchBalances } = useWalletBalances();
+  const {
+    balances,
+    hasZeroNativeBalance,
+    balanceReadFailed,
+    loading: loadingBalances,
+    refetch: refetchBalances,
+  } = useWalletBalances();
   const { transfers, loading: loadingHistory, refetch: refetchHistory } = useTransferHistory();
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -48,7 +54,7 @@ const ConsumerBalance = () => {
   }, []);
 
   const isConnected = mounted && !!ocean;
-  const showGasHelp =
+  const canCheckGas =
     process.env.NEXT_PUBLIC_BASE_GAS_BRIDGE === 'bitpont' &&
     CHAIN_ID === BASE_CHAIN_ID &&
     isConnected &&
@@ -56,9 +62,9 @@ const ConsumerBalance = () => {
     user?.type === 'eoa' &&
     user.address === account.address &&
     !loadingBalances &&
-    !isTransferModalOpen &&
-    hasZeroNativeBalance &&
-    balances.some((balance) => isUsdc(balance.address) && balance.amount > 0);
+    !isTransferModalOpen;
+  const showGasHelp =
+    canCheckGas && hasZeroNativeBalance && balances.some((balance) => isUsdc(balance.address) && balance.amount > 0);
 
   const explorerUrl = getExplorerUrl();
 
@@ -111,6 +117,15 @@ const ConsumerBalance = () => {
           <div className={styles.emptyState}>No tokens found</div>
         )}
       </div>
+
+      {canCheckGas && balanceReadFailed && (
+        <div className={styles.headerActions}>
+          <span role="status">Could not refresh this wallet’s balances.</span>
+          <Button color="accent1" onClick={() => refetchBalances()} size="sm" type="button" variant="outlined">
+            Retry balance check
+          </Button>
+        </div>
+      )}
 
       {showGasHelp && (
         <details className={styles.gasHelp} key={account.address}>
