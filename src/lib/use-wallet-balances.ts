@@ -17,7 +17,7 @@ export interface UseWalletBalancesReturn {
 export const useWalletBalances = (): UseWalletBalancesReturn => {
   const { account, ocean } = useOceanAccount();
 
-  const [balances, setBalances] = useState<NodeBalance[]>([]);
+  const [snapshot, setSnapshot] = useState<{ address: string; balances: NodeBalance[] }>();
   const [loading, setLoading] = useState<boolean>(false);
   const [zeroNativeOwner, setZeroNativeOwner] = useState<string>();
   const [failedOwner, setFailedOwner] = useState<string>();
@@ -29,7 +29,7 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
     setFailedOwner(undefined);
     if (!ocean || !account?.address) {
       setLoading(false);
-      setBalances([]);
+      setSnapshot(undefined);
       return;
     }
 
@@ -64,7 +64,7 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
         };
       });
 
-      setBalances(walletBalances);
+      setSnapshot({ address: account.address, balances: walletBalances });
       // Check raw wei. Even a positive balance can round to zero for display.
       if (nativeBalance.toString() === '0') setZeroNativeOwner(account.address);
     } catch (error) {
@@ -82,7 +82,8 @@ export const useWalletBalances = (): UseWalletBalancesReturn => {
   }, [loadBalances]);
 
   return {
-    balances,
+    // A wallet switch renders before its read starts, and the new read can fail.
+    balances: ocean && snapshot && snapshot.address === account?.address ? snapshot.balances : [],
     hasZeroNativeBalance: !!account?.address && account.address === zeroNativeOwner,
     balanceReadFailed: !!account?.address && account.address === failedOwner,
     loading,
